@@ -13,14 +13,15 @@ export function startSurvWorker() {
   process.env.SURV_WORKER_KEY ||= newKey();
 
   const root = process.cwd();
-  const venv = path.join(root, ".venv-surv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+  // turbopackIgnore: runtime paths; tracing them pulls in .venv-surv (its symlinks break the build)
+  const venv = path.join(/* turbopackIgnore: true */ root, ".venv-surv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
   const py = process.env.SURV_PYTHON || (existsSync(venv) ? venv : process.platform === "win32" ? "python" : "python3");
   const site = `http://127.0.0.1:${process.env.PORT || (process.env.NODE_ENV === "production" ? 2000 : 3000)}`;
 
   const run = () => {
     const started = Date.now();
     // stdin stays open as a lifeline: the counter exits by itself when this server goes away
-    const p = spawn(py, [path.join(root, "edge", "edge_counter.py"), site, process.env.SURV_WORKER_KEY!], {
+    const p = spawn(py, [path.join(/* turbopackIgnore: true */ root, "edge", "edge_counter.py"), site, process.env.SURV_WORKER_KEY!], {
       stdio: ["pipe", "inherit", "inherit"], env: { ...process.env, PYTHONUNBUFFERED: "1" },
     });
     p.on("error", e => console.error(`[surv] cannot start ${py}: ${e.message} — install Python 3.10+ and ultralytics`));
