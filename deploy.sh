@@ -26,15 +26,12 @@ git stash 2>/dev/null || true
 git pull origin master
 
 # ── Node deps ───────────────────────────────────────────────
-if [ ! -d "node_modules" ]; then
-  echo "==> Installing dependencies..."
-  npm install --production=false
+# Always run: npm install is a no-op when nothing changed, and skipping it misses new deps.
+echo "==> Installing dependencies..."
+npm install --production=false
 
-  echo "==> Installing WhatsApp bot dependencies..."
-  npm install whatsapp-web.js qrcode-terminal qrcode nodemailer mysql2
-else
-  echo "==> node_modules already present, skipping install."
-fi
+echo "==> Installing WhatsApp bot dependencies..."
+npm install whatsapp-web.js qrcode-terminal qrcode nodemailer mysql2
 
 # ── Prisma ──────────────────────────────────────────────────
 echo "==> Generating Prisma client..."
