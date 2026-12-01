@@ -8,15 +8,15 @@ datasource db {
 }
 
 model AdminUser {
-  email       String            @id
-  name        String?
-  role        String            @default("member")  // "super" | "member"
-  createdAt   DateTime          @default(now())
-  welcomedAt  DateTime?         // welcome email sent; null = older user, Users page offers "Send welcome"
-  permissions AdminPermission[]   // legacy — only read by scripts/migrate-roles.ts; drop once all sites migrated
-  roles       UserRole[]
-  sessions    AdminSession[]
-  assignedRsvps Rsvp[]            // RSVPs this caller must phone (see src/lib/rsvpAssign.ts)
+  email         String            @id
+  name          String?
+  role          String            @default("member") // "super" | "member"
+  createdAt     DateTime          @default(now())
+  welcomedAt    DateTime? // welcome email sent; null = older user, Users page offers "Send welcome"
+  permissions   AdminPermission[] // legacy — only read by scripts/migrate-roles.ts; drop once all sites migrated
+  roles         UserRole[]
+  sessions      AdminSession[]
+  assignedRsvps Rsvp[] // RSVPs this caller must phone (see src/lib/rsvpAssign.ts)
 }
 
 model Role {
@@ -26,6 +26,7 @@ model Role {
   createdAt   DateTime         @default(now())
   permissions RolePermission[]
   users       UserRole[]
+  volDepts    VolDepartment[] // volunteers of these departments get this role's permissions in the volunteer app
 }
 
 model RolePermission {
@@ -51,7 +52,7 @@ model AdminPermission {
   email    String
   user     AdminUser @relation(fields: [email], references: [email], onDelete: Cascade)
   resource String
-  action   String    // "view" | "edit"
+  action   String // "view" | "edit"
 
   @@unique([email, resource, action])
   @@index([email])
@@ -70,9 +71,9 @@ model AdminSession {
 model ChangeLog {
   id        Int      @id @default(autoincrement())
   email     String
-  action    String   // login | logout | create | update | delete | grant | broadcast
-  resource  String   // e.g. "setting:event_title", "form:slug", "user:email", "auth"
-  detail    String?  @db.Text  // JSON blob
+  action    String // login | logout | create | update | delete | grant | broadcast
+  resource  String // e.g. "setting:event_title", "form:slug", "user:email", "auth"
+  detail    String?  @db.Text // JSON blob
   ip        String?
   createdAt DateTime @default(now())
 
@@ -88,21 +89,21 @@ model OtpStore {
 }
 
 model Rsvp {
-  id             Int      @id @default(autoincrement())
+  id             Int        @id @default(autoincrement())
   name           String
-  whatsapp       String   @unique
+  whatsapp       String     @unique
   address        String
   village        String?
   postOffice     String?
   district       String?
   pinCode        String?
   totalAttending Int?
-  extraData      String?  @db.Text  // JSON: custom field values
-  notes          String?  @db.Text  // admin notes
-  location       String?  @db.Text  // JSON: { lat, lng, accuracy, displayName }
-  submittedAt    DateTime @default(now())
-  waSent         Boolean  @default(false)
-  assignedTo     String?             // caller email; null = unassigned
+  extraData      String?    @db.Text // JSON: custom field values
+  notes          String?    @db.Text // admin notes
+  location       String?    @db.Text // JSON: { lat, lng, accuracy, displayName }
+  submittedAt    DateTime   @default(now())
+  waSent         Boolean    @default(false)
+  assignedTo     String? // caller email; null = unassigned
   assignee       AdminUser? @relation(fields: [assignedTo], references: [email], onDelete: SetNull)
 
   @@index([assignedTo])
@@ -110,7 +111,7 @@ model Rsvp {
 
 model ClickEvent {
   id        Int      @id @default(autoincrement())
-  type      String   // 'view' | 'attend' | 'map'
+  type      String // 'view' | 'attend' | 'map'
   ip        String
   createdAt DateTime @default(now())
 
@@ -119,20 +120,19 @@ model ClickEvent {
 
 model WaLog {
   id       Int      @id @default(autoincrement())
-  type     String   @default("rsvp_auto")  // rsvp_auto | accommodation_auto | vehicle_auto | broadcast
+  type     String   @default("rsvp_auto") // rsvp_auto | accommodation_auto | vehicle_auto | broadcast
   name     String
   whatsapp String
-  status   String   // 'sent' | 'failed'
+  status   String // 'sent' | 'failed'
   error    String?
   sentAt   DateTime @default(now())
 }
-
 
 model FeedbackResponse {
   id          Int      @id @default(autoincrement())
   name        String
   mobile      String
-  responses   String   @db.LongText  // JSON blob of all Q&A pairs
+  responses   String   @db.LongText // JSON blob of all Q&A pairs
   submittedAt DateTime @default(now())
 }
 
@@ -143,7 +143,7 @@ model Attraction {
   order           Int               @default(0)
   url             String?
   navigateToVenue Boolean           @default(false)
-  formSlug        String?           // link to a DynamicForm slug
+  formSlug        String? // link to a DynamicForm slug
   images          AttractionImage[]
   createdAt       DateTime          @default(now())
 }
@@ -188,7 +188,7 @@ model QrScan {
 
 model WaTemplate {
   id        Int      @id @default(autoincrement())
-  key       String   @unique  // rsvp_auto | accommodation_auto | vehicle_auto
+  key       String   @unique // rsvp_auto | accommodation_auto | vehicle_auto
   name      String
   body      String   @db.Text
   enabled   Boolean  @default(true)
@@ -206,10 +206,13 @@ model WaQueue {
   whatsapp      String
   recipientName String
   message       String    @db.Text
-  status        String    @default("pending")  // pending | sent | failed
+  status        String    @default("pending") // pending | sent | failed
   error         String?   @db.Text
+  source        String    @default("general") // module that queued it: accommodation | parking | form | broadcast | general
   createdAt     DateTime  @default(now())
   sentAt        DateTime?
+
+  @@index([source, createdAt])
 }
 
 model DynamicForm {
@@ -219,10 +222,10 @@ model DynamicForm {
   description  String?               @db.Text
   enabled      Boolean               @default(true)
   waEnabled    Boolean               @default(false)
-  waTemplate   String?               @db.Text   // message body, supports {name} {FieldLabel}
-  waNameField  String?               // label of the name field for WA recipient name
-  waPhoneField String?               // label of the phone field for WA delivery
-  emailNotify  Boolean               @default(false)  // email all super admins on submission
+  waTemplate   String?               @db.Text // message body, supports {name} {FieldLabel}
+  waNameField  String? // label of the name field for WA recipient name
+  waPhoneField String? // label of the phone field for WA delivery
+  emailNotify  Boolean               @default(false) // email all super admins on submission
   fields       DynamicFormField[]
   responses    DynamicFormResponse[]
   createdAt    DateTime              @default(now())
@@ -234,10 +237,10 @@ model DynamicFormField {
   formId      Int
   form        DynamicForm @relation(fields: [formId], references: [id], onDelete: Cascade)
   label       String
-  type        String      // text | date | textarea | select
+  type        String // text | date | textarea | select
   placeholder String?
-  options     String?     @db.Text  // JSON string[] — only for select
-  validation  String?     @db.Text  // JSON FieldValidation object
+  options     String?     @db.Text // JSON string[] — only for select
+  validation  String?     @db.Text // JSON FieldValidation object
   required    Boolean     @default(true)
   order       Int         @default(0)
 
@@ -247,8 +250,8 @@ model DynamicFormField {
 model Programme {
   id          Int      @id @default(autoincrement())
   title       String
-  time        String   // e.g. "10:00 AM – 11:00 AM"
-  date        String?  // YYYY-MM-DD
+  time        String // e.g. "10:00 AM – 11:00 AM"
+  date        String? // YYYY-MM-DD
   description String?
   venue       String?  @map("speaker")
   order       Int      @default(0)
@@ -259,7 +262,7 @@ model DynamicFormResponse {
   id          Int         @id @default(autoincrement())
   formId      Int
   form        DynamicForm @relation(fields: [formId], references: [id], onDelete: Cascade)
-  data        String      @db.LongText  // JSON { fieldLabel: value }
+  data        String      @db.LongText // JSON { fieldLabel: value }
   submittedAt DateTime    @default(now())
 
   @@index([formId])
@@ -267,8 +270,8 @@ model DynamicFormResponse {
 
 model CampDepartment {
   id       Int           @id @default(autoincrement())
-  code     String        @unique  // "GM", "EY", "DN"
-  name     String                 // "General Medicine"
+  code     String        @unique // "GM", "EY", "DN"
+  name     String // "General Medicine"
   isActive Boolean       @default(true)
   order    Int           @default(0)
   patients CampPatient[]
@@ -277,32 +280,60 @@ model CampDepartment {
 
 model CampPatient {
   id           Int               @id @default(autoincrement())
-  token        String            @unique  // "GM-001"
+  token        String            @unique // "GM-001"
   name         String
   age          Int
-  gender       String                     // Male | Female | Other
+  gender       String // Male | Female | Other
   mobile       String
   address      String?
-  problem      String?           // chief complaint / issue described at registration
+  problem      String? // chief complaint / issue described at registration
   departmentId Int
   department   CampDepartment    @relation(fields: [departmentId], references: [id])
-  status       String            @default("waiting")  // waiting | called | doctor_done | completed
-  doctorName   String?           // set when doctor marks consultation done
+  status       String            @default("waiting") // waiting | called | doctor_done | completed
+  doctorName   String? // set when doctor marks consultation done
   registeredAt DateTime          @default(now())
   calledAt     DateTime?
   doctorDoneAt DateTime?
   dispensedAt  DateTime?
   completedAt  DateTime?
   medicines    PatientMedicine[]
+  labOrders    CampLabOrder[]
 
   @@index([departmentId])
+  @@index([status])
+}
+
+model CampLabTest {
+  id          Int            @id @default(autoincrement())
+  name        String // "Blood Sugar (Random)"
+  unit        String? // "mg/dL"
+  normalRange String? // "70-140" → numeric results outside it are flagged
+  isActive    Boolean        @default(true)
+  order       Int            @default(0)
+  orders      CampLabOrder[]
+}
+
+model CampLabOrder {
+  id        Int         @id @default(autoincrement())
+  patientId Int
+  patient   CampPatient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  testId    Int
+  test      CampLabTest @relation(fields: [testId], references: [id])
+  status    String      @default("pending") // pending | done
+  result    String?     @db.Text
+  orderedBy String? // email
+  orderedAt DateTime    @default(now())
+  doneBy    String? // email
+  doneAt    DateTime?
+
+  @@unique([patientId, testId])
   @@index([status])
 }
 
 model Medicine {
   id        Int               @id @default(autoincrement())
   name      String
-  unit      String            @default("tablet")  // tablet | capsule | ml | sachet | cream | drops
+  unit      String            @default("tablet") // tablet | capsule | ml | sachet | cream | drops
   stock     Int               @default(0)
   isActive  Boolean           @default(true)
   dispensed PatientMedicine[]
@@ -317,9 +348,9 @@ model PatientMedicine {
   medicineId  Int
   medicine    Medicine    @relation(fields: [medicineId], references: [id])
   quantity    Int
-  dosage      String?     // "1 tablet twice daily for 3 days"
+  dosage      String? // "1 tablet twice daily for 3 days"
   dispensedAt DateTime    @default(now())
-  dispensedBy String?     // email
+  dispensedBy String? // email
 
   @@index([patientId])
   @@index([medicineId])
@@ -331,33 +362,356 @@ model CampDoctor {
   departmentId Int
   department   CampDepartment @relation(fields: [departmentId], references: [id])
   isActive     Boolean        @default(true)
-  email        String?        // optional link to AdminUser for auto-filter on doctor page
+  email        String? // optional link to AdminUser for auto-filter on doctor page
 
   @@index([departmentId])
 }
 
 model VolDepartment {
   id         Int         @id @default(autoincrement())
-  code       String      @unique  // "SEC"
-  name       String               // "Security"
+  code       String      @unique // "SEC"
+  name       String // "Security"
   isActive   Boolean     @default(true)
   order      Int         @default(0)
-  cardBg     String?              // ID card background for this department (falls back to vol_card_bg)
-  cardText   String?              // ID card text colour (falls back to vol_card_text)
-  cardLayout String?  @db.Text    // JSON field positions on the uploaded design, see card.ts
+  cardBg     String? // ID card background for this department (falls back to vol_card_bg)
+  cardText   String? // ID card text colour (falls back to vol_card_text)
+  cardLayout String?     @db.Text // JSON field positions on the uploaded design, see card.ts
+  roleId     Int? // access its volunteers get in the volunteer app (super admin sets)
+  role       Role?       @relation(fields: [roleId], references: [id], onDelete: SetNull)
   volunteers Volunteer[]
 }
 
 model Volunteer {
   id           Int           @id @default(autoincrement())
-  code         String        @unique  // "SEC-001"
+  code         String        @unique // "SEC-001"
   name         String
   mobile       String
   address      String?
+  isLeader     Boolean       @default(false) // team leader of its department (one per department, enforced in API)
+  gateLotId    Int? // parking lot their team leader posted them at; their Gate "I am at" is locked to it
+  gateLot      ParkLot?      @relation(fields: [gateLotId], references: [id], onDelete: SetNull)
   departmentId Int
   department   VolDepartment @relation(fields: [departmentId], references: [id])
-  responseId   Int?          @unique  // linked DynamicFormResponse it was imported from
+  responseId   Int?          @unique // linked DynamicFormResponse it was imported from
+  pinHash      String? // "salt:scrypt" of the 4-digit app PIN; null = no PIN issued yet
+  pinWaId      Int? // WaQueue row of the last PIN message (shows sent / failed in the list)
+  pinFails     Int           @default(0) // wrong PINs in a row; 5 locks login for 15 min
+  lockedUntil  DateTime?
+  sessions     VolSession[]
+  attendance   VolAttendance[]
   createdAt    DateTime      @default(now())
 
   @@index([departmentId])
+}
+
+// Volunteer app login (ID + PIN). Same "admin_session" cookie; getUserByToken checks both tables.
+model VolSession {
+  token       String    @id
+  volunteerId Int
+  volunteer   Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  @@index([volunteerId])
+}
+
+// Scheduled attendance days — marking is open only on a scheduled day, on that day itself
+model VolAttendDay {
+  date      String   @id // "2026-12-05", event-local (Asia/Kolkata)
+  label     String? // "Day 1 – setup"
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
+// One row per volunteer per day (team leader in the app, or staff on /volunteer/attendance)
+model VolAttendance {
+  id          Int       @id @default(autoincrement())
+  volunteerId Int
+  volunteer   Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  date        String // "2026-12-01", event-local (Asia/Kolkata)
+  present     Boolean
+  markedBy    String // "volunteer:SEC-001" or staff email
+  markedAt    DateTime  @default(now()) @updatedAt
+
+  @@unique([volunteerId, date])
+  @@index([date])
+}
+
+// ── Accommodation module ──────────────────────────────────────────────────────
+model AccBuilding {
+  id           Int       @id @default(autoincrement())
+  name         String
+  address      String?   @db.Text
+  mapUrl       String?   @db.Text
+  contactName  String?
+  contactPhone String?
+  isActive     Boolean   @default(true)
+  order        Int       @default(0)
+  rooms        AccRoom[]
+  parkingLots  ParkLot[]
+}
+
+model AccRoomType {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique // "Double Room", "Dormitory"
+  defaultBeds Int       @default(2)
+  rooms       AccRoom[]
+}
+
+model AccRoom {
+  id         Int            @id @default(autoincrement())
+  buildingId Int
+  building   AccBuilding    @relation(fields: [buildingId], references: [id])
+  typeId     Int?
+  type       AccRoomType?   @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  name       String // "101", "Dorm-1"
+  beds       Int
+  gender     String         @default("any") // male | female | family | any
+  accessible Boolean        @default(false) // ground floor / step-free
+  dorm       Boolean        @default(false) // true = dormitory (beds shared by groups); false = private room (one group)
+  notes      String?        @db.Text
+  isActive   Boolean        @default(true)
+  allotments AccAllotment[]
+
+  @@unique([buildingId, name])
+}
+
+model AccRequest {
+  id           Int            @id @default(autoincrement())
+  responseId   Int?           @unique // DynamicFormResponse it was imported from; null = walk-in
+  name         String
+  mobile       String
+  comingFrom   String?
+  male         Int            @default(0)
+  female       Int            @default(0)
+  children     Int            @default(0) // share a parent's bed — not counted in beds
+  senior       Int            @default(0)
+  arrival      String?
+  departure    String?
+  specialNeeds Boolean        @default(false)
+  ownVehicle   Boolean        @default(false)
+  notes        String?        @db.Text
+  status       String         @default("pending") // pending | proposed | allotted | checked_in | checked_out | rejected
+  noFit        Boolean        @default(false) // last auto-assign found no room
+  notifiedAt   DateTime?
+  checkedInAt  DateTime?
+  checkedOutAt DateTime?
+  createdAt    DateTime       @default(now())
+  allotments   AccAllotment[]
+  vehicles     ParkVehicle[]
+
+  @@index([status])
+}
+
+model AccAllotment {
+  id        Int        @id @default(autoincrement())
+  requestId Int
+  request   AccRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  roomId    Int
+  room      AccRoom    @relation(fields: [roomId], references: [id])
+  beds      Int
+
+  @@index([roomId])
+  @@index([requestId])
+}
+
+// ── Parking module ────────────────────────────────────────────────────────────
+model ParkLot {
+  id             Int           @id @default(autoincrement())
+  name           String
+  address        String?       @db.Text
+  mapUrl         String?       @db.Text
+  contactName    String?
+  contactPhone   String?
+  cap2w          Int           @default(0)
+  capCar         Int           @default(0)
+  capBus         Int           @default(0)
+  reservedFor    String? // vip | staff | guest — null = general
+  nearBuildingId Int? // accommodation guests of this building park here first
+  nearBuilding   AccBuilding?  @relation(fields: [nearBuildingId], references: [id], onDelete: SetNull)
+  tracking       Boolean       @default(true) // gate marks in/out here
+  isActive       Boolean       @default(true)
+  order          Int           @default(0)
+  vehicles       ParkVehicle[]
+  moves          ParkMove[]
+  gateVolunteers Volunteer[] // team members posted at this lot's gate by their leader
+}
+
+model ParkVehicle {
+  id           Int         @id @default(autoincrement())
+  number       String?     @unique // normalised "AS01AB1234"; null until staff fill it in
+  type         String      @default("car") // 2w | car | bus
+  ownerName    String
+  mobile       String?
+  category     String      @default("visitor") // guest | staff | vip | visitor
+  accRequestId Int?        @unique
+  accRequest   AccRequest? @relation(fields: [accRequestId], references: [id], onDelete: SetNull)
+  responseId   Int? // parking form response it came from (sync skips ones already imported)
+  volunteerId  Int?
+  lotId        Int?
+  lot          ParkLot?    @relation(fields: [lotId], references: [id], onDelete: SetNull)
+  status       String      @default("pending") // pending | proposed | allotted | in | out | rejected
+  noFit        Boolean     @default(false)
+  passCode     String      @unique // in the QR and the pass link
+  notifiedAt   DateTime?
+  notes        String?     @db.Text
+  createdAt    DateTime    @default(now())
+  moves        ParkMove[]
+
+  @@index([status])
+  @@index([lotId])
+  @@index([responseId])
+}
+
+model ParkMove {
+  id        Int         @id @default(autoincrement())
+  vehicleId Int
+  vehicle   ParkVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  lotId     Int
+  lot       ParkLot     @relation(fields: [lotId], references: [id])
+  direction String // in | out
+  people    Int? // head-count the gate entered when it came in
+  at        DateTime    @default(now())
+  by        String? // email
+
+  @@index([vehicleId])
+  @@index([lotId, at])
+}
+
+// ── Surveillance module (crowd management) ────────────────────────────────────
+// Geofence + map view live in Settings (surv_geofence, surv_map_view). See docs/surveillance-plan.md.
+model SurvZone {
+  id           Int              @id @default(autoincrement())
+  name         String
+  type         String           @default("other") // gate | exit | stage | food | parking | medical | other
+  polygon      String?          @db.Text // GeoJSON [[lng, lat], ...] ring
+  capacity     Int              @default(0) // safe capacity, people
+  amberPct     Int              @default(60)
+  redPct       Int              @default(85)
+  staffNormal  Int              @default(0) // volunteers needed at green / amber / red
+  staffAmber   Int              @default(0)
+  staffRed     Int              @default(0)
+  order        Int              @default(0)
+  isActive     Boolean          @default(true)
+  // live state (latest count + level machine) — kept on the row so the dashboard is one query
+  inside       Int?
+  insideAt     DateTime?
+  manual       Boolean          @default(false) // last count typed by staff, not from a camera
+  level        String           @default("green")
+  pendingLevel String?
+  pendingSince DateTime?
+  cameras      SurvCamera[]
+  counts       SurvCount[]
+  alarms       SurvAlarm[]
+  postings     SurvPosting[]
+  deployments  SurvDeployment[] @relation("toZone")
+  reports      SurvFieldReport[]
+}
+
+model SurvEdge {
+  id         Int          @id @default(autoincrement())
+  name       String
+  keyHash    String       @unique // sha256 of the API key; the key itself is shown once
+  keyHint    String // last 4 chars, to tell keys apart
+  lastSeenAt DateTime?
+  version    String?
+  isActive   Boolean      @default(true)
+  cameras    SurvCamera[]
+}
+
+model SurvCamera {
+  id          Int         @id @default(autoincrement())
+  name        String
+  edgeId      Int?
+  edge        SurvEdge?   @relation(fields: [edgeId], references: [id], onDelete: SetNull)
+  zoneId      Int?
+  zone        SurvZone?   @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  lat         Float?
+  lng         Float?
+  isHeadcount Boolean     @default(true) // its "inside" count is the zone's occupancy (one per zone)
+  isGate      Boolean     @default(false) // counts in / out across a line → footfall
+  streamUrl   String?     @db.Text // rtsp://user:pass@ip:554/... — only the edge box reads it unmasked
+  notes       String?     @db.Text
+  isActive    Boolean     @default(true)
+  lastSeenAt  DateTime?
+  inside      Int? // latest people-in-view from the edge box
+  counts      SurvCount[]
+  alarms      SurvAlarm[]
+}
+
+/// Samples: zone occupancy (zoneId, inside) and gate crossings since the previous sample (cameraId, inCount/outCount).
+model SurvCount {
+  id       BigInt      @id @default(autoincrement())
+  at       DateTime    @default(now())
+  zoneId   Int?
+  zone     SurvZone?   @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  cameraId Int?
+  camera   SurvCamera? @relation(fields: [cameraId], references: [id], onDelete: Cascade)
+  inside   Int?
+  inCount  Int         @default(0)
+  outCount Int         @default(0)
+
+  @@index([zoneId, at])
+  @@index([cameraId, at])
+  @@index([at])
+}
+
+/// ISA-18.2 style: raised → acked / cleared; shown until both. One open alarm per (kind, zone|camera|edge).
+model SurvAlarm {
+  id           Int         @id @default(autoincrement())
+  kind         String // zone_red | zone_amber | camera_offline | edge_offline | field_report
+  priority     Int // 1 critical … 4 info
+  message      String      @db.Text
+  zoneId       Int?
+  zone         SurvZone?   @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  cameraId     Int?
+  camera       SurvCamera? @relation(fields: [cameraId], references: [id], onDelete: Cascade)
+  edgeId       Int?
+  raisedAt     DateTime    @default(now())
+  clearedAt    DateTime?
+  ackBy        String?
+  ackAt        DateTime?
+  shelvedUntil DateTime?
+  shelveReason String?
+  shelvedBy    String?
+
+  @@index([clearedAt, ackAt])
+  @@index([raisedAt])
+}
+
+/// Where a volunteer is on duty. zoneId null = Standby pool.
+model SurvPosting {
+  id          Int      @id @default(autoincrement())
+  volunteerId Int      @unique
+  zoneId      Int?
+  zone        SurvZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  since       DateTime @default(now())
+}
+
+model SurvDeployment {
+  id          Int       @id @default(autoincrement())
+  token       String    @unique // per-volunteer link, no login
+  volunteerId Int
+  alarmId     Int?
+  fromZoneId  Int? // null = from Standby
+  toZoneId    Int
+  toZone      SurvZone  @relation("toZone", fields: [toZoneId], references: [id], onDelete: Cascade)
+  status      String    @default("sent") // sent | on_way | reached | released
+  sentAt      DateTime  @default(now())
+  onWayAt     DateTime?
+  reachedAt   DateTime?
+  releasedAt  DateTime?
+  sentBy      String
+
+  @@index([status])
+  @@index([volunteerId])
+}
+
+model SurvFieldReport {
+  id          Int       @id @default(autoincrement())
+  volunteerId Int
+  zoneId      Int?
+  zone        SurvZone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  message     String    @db.Text
+  at          DateTime  @default(now())
 }

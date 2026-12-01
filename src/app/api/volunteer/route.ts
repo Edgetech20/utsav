@@ -2,8 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requirePerm, getIp } from "@/lib/auth";
 import { logChange } from "@/lib/changelog";
+import { sendAppAccess } from "@/lib/volApp";
 
-const guard = (req: NextRequest, a: "view" | "edit" | "delete") => requirePerm(req, "volunteer", a);
+const guard = (req: NextRequest, a: "view" | "edit" | "delete" | "leader") => requirePerm(req, "volunteer", a);
+
+// Never send the PIN hash or lock counters to the browser
+function pub<T extends { pinHash: string | null; pinFails: number }>(r: T) {
+  const { pinHash, pinFails, ...rest } = r;
+  void pinFails;
+  return { ...rest, hasPin: !!pinHash };
+}
 
 // Next free "SEC-007" for a department (max existing + 1, so deletes never cause reuse collisions)
 async function nextCode(deptCode: string) {
@@ -23,8 +31,20 @@ async function withCode<T>(deptCode: string, write: (code: string) => Promise<T>
 export async function GET(req: NextRequest) {
   const { err } = await guard(req, "view");
   if (err) return err;
-  const rows = await db.volunteer.findMany({ include: { department: true }, orderBy: [{ departmentId: "asc" }, { code: "asc" }] });
-  return NextResponse.json(rows);
+  const rows = await db.volunteer.findMany({ include: { department: true, gateLot: { select: { name: true } } }, orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { code: "asc" }] });
+  // Attach what they filled on the linked form (age, gender…) for display
+  const ids = rows.flatMap(r => r.responseId ? [r.responseId] : []);
+  const resps = ids.length ? await db.dynamicFormResponse.findMany({ where: { id: { in: ids } }, select: { id: true, data: true } }) : [];
+  const answers = new Map(resps.map(r => { try { return [r.id, JSON.parse(r.data)]; } catch { return [r.id, {}]; } }));
+  // Delivery status of each volunteer's last app-access WhatsApp
+  const waIds = rows.flatMap(r => r.pinWaId ? [r.pinWaId] : []);
+  const was = waIds.length ? await db.waQueue.findMany({ where: { id: { in: waIds } }, select: { id: true, status: true } }) : [];
+  const waStatus = new Map(was.map(w => [w.id, w.status]));
+  return NextResponse.json(rows.map(r => ({
+    ...pub(r),
+    answers: (r.responseId && answers.get(r.responseId)) || {},
+    pinStatus: r.pinWaId ? waStatus.get(r.pinWaId) ?? "pending" : null, // pending | sent | failed | null (never sent)
+  })));
 }
 
 export async function POST(req: NextRequest) {
@@ -43,7 +63,8 @@ export async function POST(req: NextRequest) {
     include: { department: true },
   }));
   await logChange(user.email, "create", `volunteer:${row.id}`, { code: row.code, name: row.name }, getIp(req));
-  return NextResponse.json(row);
+  await sendAppAccess(row.id, new URL(req.url).origin); // WhatsApp: app link, ID, PIN
+  return NextResponse.json(pub(row));
 }
 
 export async function PUT(req: NextRequest) {
@@ -60,10 +81,28 @@ export async function PUT(req: NextRequest) {
   // Moving to another department gives a new ID with that department's prefix
   const dept = departmentId && departmentId !== cur.departmentId ? await db.volDepartment.findUnique({ where: { id: departmentId } }) : null;
   const row = dept
-    ? await withCode(dept.code, code => db.volunteer.update({ where: { id }, data: { ...data, code, departmentId }, include: { department: true } }))
+    // a leader moved out stops leading the old department
+    ? await withCode(dept.code, code => db.volunteer.update({ where: { id }, data: { ...data, code, departmentId, isLeader: false }, include: { department: true } }))
     : await db.volunteer.update({ where: { id }, data, include: { department: true } });
   await logChange(user.email, "update", `volunteer:${id}`, { code: row.code, name: row.name }, getIp(req));
-  return NextResponse.json(row);
+  // New ID → tell them (PIN stays). No PIN yet → nothing to update, they get it with "Send PIN".
+  if (dept && cur.pinHash) await sendAppAccess(id, new URL(req.url).origin, { pin: false });
+  return NextResponse.json(pub(row));
+}
+
+/** Set or clear team leader. One leader per department: setting one demotes the current one. */
+export async function PATCH(req: NextRequest) {
+  const { user, err } = await guard(req, "leader");
+  if (err) return err;
+  const { id, isLeader } = await req.json();
+  const cur = await db.volunteer.findUnique({ where: { id } });
+  if (!cur) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  await db.$transaction([
+    ...(isLeader ? [db.volunteer.updateMany({ where: { departmentId: cur.departmentId, isLeader: true }, data: { isLeader: false } })] : []),
+    db.volunteer.update({ where: { id }, data: { isLeader: !!isLeader } }),
+  ]);
+  await logChange(user.email, "update", `volunteer:${id}`, { code: cur.code, name: cur.name, isLeader: !!isLeader }, getIp(req));
+  return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(req: NextRequest) {

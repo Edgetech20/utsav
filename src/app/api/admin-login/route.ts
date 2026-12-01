@@ -44,13 +44,16 @@ export async function POST(req: NextRequest) {
     if (existing && existing.expiresAt.getTime() - 240_000 > Date.now())
       return NextResponse.json({ error: "Please wait before requesting another OTP" }, { status: 429 });
 
-    const otp = crypto.randomInt(100000, 999999).toString();
+    // Local dev (`next dev`): fixed code, no email. Production builds always send a random OTP.
+    const isDev = process.env.NODE_ENV === "development";
+    const otp = isDev ? "123456" : crypto.randomInt(100000, 999999).toString();
     await db.otpStore.upsert({
       where: { email },
       create: { email, otp, expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
       update: { otp, attempts: 0, expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
     });
 
+    if (isDev) return NextResponse.json({ ok: true });
     try {
       await sendOtpEmail(email, otp);
     } catch (err: any) {

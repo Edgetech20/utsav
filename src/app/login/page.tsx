@@ -1,7 +1,6 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { getUserByToken } from "@/lib/auth";
+import { currentUser } from "@/lib/auth";
 import { userModules } from "@/lib/modules";
 import ModuleLogin from "./ModuleLogin";
 import Launcher from "./Launcher";
@@ -15,7 +14,7 @@ export default async function LoginPage({ searchParams }: {
   const error = typeof sp.error === "string" ? sp.error : undefined;
 
   const [user, rows] = await Promise.all([
-    getUserByToken((await cookies()).get("admin_session")?.value),
+    currentUser(),
     db.setting.findMany({ where: { key: { in: ["event_title", "event_title_sub", "event_subtitle", "event_date", "event_venue"] } } }),
   ]);
   const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
@@ -28,6 +27,7 @@ export default async function LoginPage({ searchParams }: {
     }} />
   );
 
+  if (user.volunteerId) redirect("/app"); // volunteers' home is the volunteer app
   const modules = await userModules(user);
   // after an access error, stay here so a mismatch can't bounce back and forth
   if (!error && modules.length === 1) redirect(modules[0].href);

@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { Stethoscope, ChevronRight, CheckCheck, RefreshCw } from "lucide-react";
 import { useCampUser } from "../CampNav";
+import LabPanel from "../LabPanel";
 
 const C = {
   surface: "#ffffff", border: "#E8ECF0", bg: "#F5F7FA",
@@ -21,6 +22,7 @@ type Patient = {
   id: number; token: string; name: string; age: number; gender: string;
   mobile: string; problem: string | null; status: string; registeredAt: string;
   department: { id: number; code: string; name: string };
+  labPending?: number;
 };
 
 export default function DoctorPage() {
@@ -171,6 +173,9 @@ export default function DoctorPage() {
             >
               <CheckCheck size={15} /> Finish Consultation
             </button>
+            <div style={{ flexBasis: "100%", borderTop: `1px solid ${C.border}`, paddingTop: 14, marginTop: 2 }}>
+              <LabPanel key={current.id} patientId={current.id} canOrder live />
+            </div>
           </div>
         ) : (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" as const, gap: 12 }}>
@@ -225,6 +230,7 @@ export default function DoctorPage() {
                   <p style={{ fontSize: 13, fontWeight: 600, color: C.text, margin: "0 0 2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</p>
                   <p style={{ fontSize: 11, color: C.textSub, margin: 0 }}>{p.problem ? p.problem : `Age ${p.age} · ${p.gender}`}</p>
                 </div>
+                {!!p.labPending && <span style={{ fontSize: 10, fontWeight: 700, color: "#B45309", background: C.orangeBg, padding: "2px 8px", borderRadius: 20 }}>Lab pending</span>}
                 <span style={{ fontSize: 11, color: C.textMuted }}># {i + 1}</span>
               </div>
             ))}

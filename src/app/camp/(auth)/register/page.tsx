@@ -8,6 +8,8 @@ import {
 } from "@/app/admin/dashboard/ui";
 import { useToast } from "@/app/admin/dashboard/toast";
 import { useCampUser } from "../CampNav";
+import LabPanel from "../LabPanel";
+import { isAbnormal, type LabOrder, type LabTest } from "@/lib/lab";
 
 type Dept    = { id: number; code: string; name: string; isActive: boolean };
 type Doctor  = { id: number; name: string; departmentId: number; isActive: boolean };
@@ -24,6 +26,7 @@ type Patient = {
   registeredAt: string; calledAt: string | null; doctorDoneAt: string | null;
   dispensedAt: string | null; completedAt: string | null;
   department: { id: number; code: string; name: string };
+  labPending?: number;
 };
 
 type PatientMedicine = {
@@ -112,6 +115,13 @@ function AddPatientModal({ depts, doctors, onClose, onSuccess, prefill, editPati
   } : { ...EMPTY, ...prefill });
   const [saving, setSaving] = useState(false);
   const [error,  setError]  = useState("");
+  const [labTests, setLabTests] = useState<LabTest[]>([]);
+  const [labIds,   setLabIds]   = useState<number[]>([]);
+
+  // Screening tests can be ticked at registration; later changes go through the patient's view
+  useEffect(() => {
+    if (!isEdit) fetch("/api/camp/lab-tests").then(r => r.ok ? r.json() : []).then(setLabTests);
+  }, [isEdit]);
 
   function set(k: keyof typeof EMPTY, v: string) { setForm(f => ({ ...f, [k]: v })); setError(""); }
 
@@ -123,7 +133,7 @@ function AddPatientModal({ depts, doctors, onClose, onSuccess, prefill, editPati
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(isEdit
         ? { id: editPatient.id, name: form.name, age: parseInt(form.age), gender: form.gender, mobile: form.mobile, address: form.address || null, problem: form.problem || null, departmentId: parseInt(form.departmentId), doctorName: form.doctorName || null }
-        : { name: form.name, age: parseInt(form.age), gender: form.gender, mobile: form.mobile, address: form.address || undefined, problem: form.problem || undefined, departmentId: parseInt(form.departmentId), doctorName: form.doctorName || undefined }
+        : { name: form.name, age: parseInt(form.age), gender: form.gender, mobile: form.mobile, address: form.address || undefined, problem: form.problem || undefined, departmentId: parseInt(form.departmentId), doctorName: form.doctorName || undefined, labTestIds: labIds }
       ),
     });
     const data = await res.json();
@@ -178,6 +188,22 @@ function AddPatientModal({ depts, doctors, onClose, onSuccess, prefill, editPati
               placeholder="e.g. fever, eye pain, tooth ache…"
             />
           </div>
+          {labTests.length > 0 && (
+            <fieldset style={{ border: "none", padding: 0, margin: 0 }}>
+              <legend style={{ fontSize: 11, fontWeight: 600, color: C.textSub, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 7, padding: 0 }}>Lab Tests (optional)</legend>
+              <div style={{ display: "flex", flexWrap: "wrap" as const, gap: 6 }}>
+                {labTests.map(t => {
+                  const on = labIds.includes(t.id);
+                  return (
+                    <label key={t.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 11px", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: on ? 700 : 500, border: `1px solid ${on ? "rgba(201,169,110,0.45)" : C.border}`, background: on ? "rgba(201,169,110,0.10)" : C.surface, color: on ? C.text : C.textSub }}>
+                      <input type="checkbox" checked={on} onChange={() => setLabIds(ids => on ? ids.filter(x => x !== t.id) : [...ids, t.id])} style={{ margin: 0 }} />
+                      {t.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", paddingTop: 4 }}>
             <Button variant="ghost" size="sm" onClick={onClose} type="button">Cancel</Button>
             <Button size="sm" loading={saving} type="submit">{isEdit ? "Save Changes" : "Register & Generate Token"}</Button>
@@ -196,9 +222,12 @@ function fmt(iso: string | null) {
 }
 
 // ── Prescription builder (shared by modal + table row) ───────────────────────
+const esc = (v: string) => v.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
 function buildPrescriptionHTML(
   patient: Patient,
   meds: PatientMedicine[],
+  labs: LabOrder[],
   doctorDisplay: string,
   campTitle: string,
   campSubtitle: string,
@@ -231,6 +260,11 @@ function buildPrescriptionHTML(
   .med-name{font-size:14px;font-weight:700;margin-bottom:2px}
   .med-qty{font-size:12px;color:#475569}
   .med-dose{font-size:12px;color:#64748B;font-style:italic;margin-top:1px}
+  .lab-hdr{font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+  .labs{width:100%;border-collapse:collapse;margin-bottom:20px;font-size:13px}
+  .labs td{padding:5px 8px;border-bottom:1px solid #E8ECF0}
+  .labs .rng{color:#94A3B8;font-size:11px}
+  .labs .bad{color:#DC2626;font-weight:700}
   .no-med{font-size:13px;color:#065F46;background:#F0FDF4;border:1px solid rgba(16,185,129,.3);border-radius:6px;padding:10px 14px}
   @media print{body{padding:20px}}
 </style></head><body>
@@ -257,6 +291,14 @@ ${patient.problem ? `
   <div class="c-val">${patient.problem}</div>
 </div>` : ""}
 
+${labs.length ? `
+<div class="lab-hdr">Lab Investigations</div>
+<table class="labs">${labs.map(l => {
+  const bad = isAbnormal(l.result, l.test.normalRange);
+  const val = l.status === "done" ? esc(l.result ?? "") + (l.test.unit && !isNaN(parseFloat(l.result ?? "")) ? " " + esc(l.test.unit) : "") : "Pending";
+  return `<tr><td><strong>${esc(l.test.name)}</strong></td><td class="${bad ? "bad" : ""}">${val}${bad ? " (abnormal)" : ""}</td><td class="rng">${l.test.normalRange ? "Normal " + esc(l.test.normalRange) : ""}</td></tr>`;
+}).join("")}</table>` : ""}
+
 <div class="rx-hdr">
   <span class="rx-sym">Rx</span>
   <div class="rx-line"></div>
@@ -279,9 +321,10 @@ ${doctorDisplay ? `<div style="margin-top:28px;font-size:13px;color:#475569">Con
 </body></html>`;
 }
 
-function ViewPatientModal({ patient: initial, hasEdit, campTitle, campSubtitle, campVenue, deptDoctorMap, onClose, onUpdate, onEdit }: {
+function ViewPatientModal({ patient: initial, hasEdit, canOrderLab, campTitle, campSubtitle, campVenue, deptDoctorMap, onClose, onUpdate, onEdit }: {
   patient: Patient;
   hasEdit: boolean;
+  canOrderLab: boolean;
   campTitle: string;
   campSubtitle: string;
   campVenue: string;
@@ -329,11 +372,12 @@ function ViewPatientModal({ patient: initial, hasEdit, campTitle, campSubtitle, 
     onUpdate(data);
   }
 
-  function printPrescription() {
+  async function printPrescription() {
     const doctorDisplay = patient.doctorName ?? deptDoctorMap[patient.department.id] ?? "";
     const w = window.open("", "_blank", "width=720,height=860");
     if (!w) return;
-    w.document.write(buildPrescriptionHTML(patient, meds ?? [], doctorDisplay, campTitle, campSubtitle, campVenue));
+    const labs: LabOrder[] = await fetch(`/api/camp/lab?patientId=${patient.id}`).then(r => r.ok ? r.json() : []);
+    w.document.write(buildPrescriptionHTML(patient, meds ?? [], labs, doctorDisplay, campTitle, campSubtitle, campVenue));
     w.document.close(); w.focus(); w.print(); w.close();
   }
 
@@ -430,6 +474,8 @@ function ViewPatientModal({ patient: initial, hasEdit, campTitle, campSubtitle, 
                 </div>
               </div>
             </div>
+
+            <LabPanel patientId={patient.id} canOrder={canOrderLab && patient.status !== "completed"} />
 
             {/* Medicines */}
             <div>
@@ -599,6 +645,7 @@ export default function PatientPage() {
   const { toast }  = useToast();
   const campUser   = useCampUser();
   const hasEdit    = campUser.role === "super" || campUser.permissions.some(p => p.resource === "camp" && p.action === "manage");
+  const canOrderLab = campUser.role === "super" || campUser.permissions.some(p => p.resource === "camp" && ["register", "consult", "manage"].includes(p.action));
   const [patients, setPatients] = useState<Patient[]>([]);
   const [depts,    setDepts]    = useState<Dept[]>([]);
   const [loading,  setLoading]  = useState(true);
@@ -700,12 +747,14 @@ export default function PatientPage() {
   }, [importSlug, importQ, loadPreregs]);
 
   async function handlePrint(p: Patient) {
-    const meds: PatientMedicine[] = await fetch(`/api/camp/dispensing?patientId=${p.id}`)
-      .then(r => r.ok ? r.json() : []);
+    const [meds, labs]: [PatientMedicine[], LabOrder[]] = await Promise.all([
+      fetch(`/api/camp/dispensing?patientId=${p.id}`).then(r => r.ok ? r.json() : []),
+      fetch(`/api/camp/lab?patientId=${p.id}`).then(r => r.ok ? r.json() : []),
+    ]);
     const doctorDisplay = p.doctorName ?? deptDoctorMap[p.department.id] ?? "";
     const w = window.open("", "_blank", "width=720,height=860");
     if (!w) return;
-    w.document.write(buildPrescriptionHTML(p, meds, doctorDisplay, campTitle, campSubtitle, campVenue));
+    w.document.write(buildPrescriptionHTML(p, meds, labs, doctorDisplay, campTitle, campSubtitle, campVenue));
     w.document.close(); w.focus(); w.print(); w.close();
   }
 
@@ -860,6 +909,7 @@ export default function PatientPage() {
                     <Badge variant={STATUS_BADGE[p.status] ?? "gray"} dot>
                       {p.status === "called" ? "Being Seen" : p.status === "doctor_done" ? "Doctor Done" : p.status.charAt(0).toUpperCase() + p.status.slice(1)}
                     </Badge>
+                    {!!p.labPending && <span style={{ display: "block", fontSize: 10, fontWeight: 700, color: "#B45309", marginTop: 3 }}>Lab pending · {p.labPending}</span>}
                   </Td>
                   {desktop && <Td><span style={{ fontSize: 12, color: C.textMuted }}>{new Date(p.registeredAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}</span></Td>}
                   <Td>
@@ -918,6 +968,7 @@ export default function PatientPage() {
         <ViewPatientModal
           patient={viewPatient}
           hasEdit={hasEdit}
+          canOrderLab={canOrderLab}
           campTitle={campTitle}
           campSubtitle={campSubtitle}
           campVenue={campVenue}

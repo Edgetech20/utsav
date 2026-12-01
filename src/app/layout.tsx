@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Galada } from "next/font/google";
+import Script from "next/script";
 import { db } from "@/lib/db";
 import "./globals.css";
 
@@ -43,7 +44,7 @@ export default function RootLayout({
     <html lang="en" className={`${geist.variable} ${galada.variable}`}>
       <body className="antialiased">
         {children}
-        <script dangerouslySetInnerHTML={{ __html: `
+        <Script id="sw-unregister" dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister()));
           }

@@ -1,11 +1,10 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { can, getUserByToken } from "@/lib/auth";
+import { can, currentUser } from "@/lib/auth";
 import CampNav from "./CampNav";
 
 export default async function CampAuthLayout({ children }: { children: React.ReactNode }) {
-  const user = await getUserByToken((await cookies()).get("admin_session")?.value);
+  const user = await currentUser();
   if (!user) redirect("/login");
 
   // Camp must be enabled — super admin bypasses

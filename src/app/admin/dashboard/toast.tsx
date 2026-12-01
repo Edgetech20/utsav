@@ -18,7 +18,7 @@ const CONFIG: Record<ToastType, { icon: string; color: string; bg: string; borde
 
 let _id = 0;
 
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, bottom = 24 }: { children: ReactNode; bottom?: number }) { // bottom: lift above a bottom nav
   const [items, setItems] = useState<ToastItem[]>([]);
 
   const toast = useCallback((message: string, type: ToastType = "info") => {
@@ -32,7 +32,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Toast stack */}
       <div style={{
-        position: "fixed", bottom: 24, right: 24, zIndex: 9999,
+        position: "fixed", bottom, right: 24, zIndex: 9999,
         display: "flex", flexDirection: "column-reverse", gap: 8,
         pointerEvents: "none",
       }}>

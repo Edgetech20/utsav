@@ -25,10 +25,10 @@ export async function GET(req: NextRequest) {
         ],
       }),
     },
-    include: { department: true },
+    include: { department: true, _count: { select: { labOrders: { where: { status: "pending" } } } } },
     orderBy: { registeredAt: "asc" },
   });
-  return NextResponse.json(rows);
+  return NextResponse.json(rows.map(({ _count, ...r }) => ({ ...r, labPending: _count.labOrders })));
 }
 
 export async function POST(req: NextRequest) {
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   if (!can(user, "camp", "register")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { name, age, gender, mobile, address, problem, departmentId, doctorName } = await req.json();
+  const { name, age, gender, mobile, address, problem, departmentId, doctorName, labTestIds } = await req.json();
   if (!name?.trim())   return NextResponse.json({ error: "name required" },         { status: 400 });
   if (!age)            return NextResponse.json({ error: "age required" },           { status: 400 });
   if (!gender?.trim()) return NextResponse.json({ error: "gender required" },        { status: 400 });
@@ -69,6 +69,13 @@ export async function POST(req: NextRequest) {
     },
     include: { department: true },
   });
+  // Screening tests ticked at the desk
+  const tests = Array.isArray(labTestIds) && labTestIds.length
+    ? await db.campLabTest.findMany({ where: { id: { in: labTestIds.map(Number) }, isActive: true } })
+    : [];
+  if (tests.length) {
+    await db.campLabOrder.createMany({ data: tests.map(t => ({ patientId: row.id, testId: t.id, orderedBy: user.email })) });
+  }
   await logChange(user.email, "create", `camp-patient:${row.id}`, { token: row.token, name: row.name }, getIp(req));
   return NextResponse.json(row);
 }

@@ -318,19 +318,15 @@ export default function UsersPage() {
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   {!u.welcomedAt && (
                     <Button variant="secondary" size="sm" icon={<Mail size={13} />} loading={welcoming === u.email}
-                      title="Email this user their sign-in instructions"
-                      onClick={e => { e.stopPropagation(); sendWelcome(u.email); }}>
-                      Send welcome
-                    </Button>
+                      title="Send welcome email" aria-label="Send welcome email"
+                      onClick={e => { e.stopPropagation(); sendWelcome(u.email); }} />
                   )}
                   <Button variant="ghost" size="sm" icon={<Pencil size={13} />}
-                    onClick={e => { e.stopPropagation(); setDialog(u); }}>
-                    Edit
-                  </Button>
+                    title="Edit" aria-label="Edit"
+                    onClick={e => { e.stopPropagation(); setDialog(u); }} />
                   <Button variant="danger" size="sm" icon={<Trash2 size={13} />} loading={deleting === u.email}
-                    onClick={e => { e.stopPropagation(); remove(u.email); }}>
-                    Remove
-                  </Button>
+                    title="Remove" aria-label="Remove"
+                    onClick={e => { e.stopPropagation(); remove(u.email); }} />
                 </div>
               </Td>
             </Tr>

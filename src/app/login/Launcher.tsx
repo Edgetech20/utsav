@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LayoutDashboard, Tent, BadgeCheck, PhoneCall, LogOut, ChevronRight } from "lucide-react";
+import { LayoutDashboard, Tent, BadgeCheck, BedDouble, Car, Cctv, PhoneCall, LogOut, ChevronRight } from "lucide-react";
 import type { ModuleTile } from "@/lib/modules";
 
 const C = {
@@ -9,7 +9,7 @@ const C = {
   gold: "#C9A96E", goldBg: "rgba(201,169,110,0.10)", red: "#EF4444", redBg: "#FFF5F5",
 } as const;
 
-const ICON = { admin: LayoutDashboard, camp: Tent, volunteer: BadgeCheck } as const;
+const ICON = { admin: LayoutDashboard, camp: Tent, volunteer: BadgeCheck, accommodation: BedDouble, parking: Car, surveillance: Cctv } as const;
 const ERROR_MSG: Record<string, string> = {
   access:   "You don't have access to that module. Pick one below or contact your administrator.",
   disabled: "That module is not currently active.",

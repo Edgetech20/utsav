@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Wifi, Users, LogOut, LayoutGrid,
-  MessageSquare, ImageIcon, Menu, X, QrCode, Settings, ClipboardList, Globe, CalendarDays, History, ShieldCheck, Tent, BadgeCheck, KeyRound,
+  MessageSquare, ImageIcon, Menu, X, QrCode, Settings, ClipboardList, Globe, CalendarDays, History, ShieldCheck, Tent, BadgeCheck, BedDouble, Car, Cctv, KeyRound, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { ToastProvider } from "./toast";
 import { C } from "./ui";
@@ -49,6 +49,9 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { label: "Medical Camp →", href: "/camp", icon: Tent, resource: "camp" },
       { label: "Volunteers →",   href: "/volunteer", icon: BadgeCheck, resource: "volunteer" },
+      { label: "Accommodation →", href: "/accommodation", icon: BedDouble, resource: "accommodation" },
+      { label: "Parking →",       href: "/parking",       icon: Car,       resource: "parking" },
+      { label: "Surveillance →",  href: "/surveillance",  icon: Cctv,      resource: "surveillance" },
     ],
   },
   {
@@ -63,6 +66,10 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 ];
 
 const ALL_NAV = NAV_GROUPS.flatMap(g => g.items);
+
+const SIDEBAR_W   = 232;
+const COLLAPSED_W = 60;
+const LS_KEY      = "admin_sidebar_collapsed";
 
 // Overview pages (resource null) show everyone's RSVP data — callers only get their own list
 const CALLER_HOME = "/admin/dashboard/rsvp";
@@ -84,6 +91,17 @@ export default function Sidebar({ children, eventTitle, user }: {
   const router    = useRouter();
   const [desktop, setDesktop]   = useState(false);
   const [drawerOpen, setDrawer] = useState(false);
+  const [collapsed, setCollapsed] = useState(false); // open by default, remembered per browser
+
+  useEffect(() => {
+    try { setCollapsed(localStorage.getItem(LS_KEY) === "1"); } catch {}
+  }, []);
+  function toggleCollapse() {
+    setCollapsed(prev => {
+      try { localStorage.setItem(LS_KEY, prev ? "0" : "1"); } catch {}
+      return !prev;
+    });
+  }
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
@@ -110,30 +128,33 @@ export default function Sidebar({ children, eventTitle, user }: {
   const currentLabel = currentNav?.label ?? "Dashboard";
   const currentSub   = currentNav?.sub;
 
-  function NavItem({ label, href, icon: Icon, onClick }: { label: string; href: string; icon: React.ElementType; onClick?: () => void }) {
+  function NavItem({ label, href, icon: Icon, onClick, compact }: { label: string; href: string; icon: React.ElementType; onClick?: () => void; compact?: boolean }) {
     const active = pathname === href;
     return (
       <Link
         href={href}
         onClick={onClick}
+        title={compact ? label : undefined}
+        aria-label={compact ? label : undefined}
         style={{
-          display: "flex", alignItems: "center", gap: 9,
-          padding: "8px 12px", borderRadius: 8, textDecoration: "none",
+          display: "flex", alignItems: "center", gap: compact ? 0 : 9,
+          justifyContent: compact ? "center" : "flex-start",
+          padding: compact ? "9px 0" : "8px 12px", borderRadius: 8, textDecoration: "none",
           fontSize: 13, fontWeight: active ? 600 : 500,
           color: active ? C.text : C.textSub,
           background: active ? C.goldBg : "transparent",
-          borderLeft: `3px solid ${active ? C.gold : "transparent"}`,
+          borderLeft: compact ? "none" : `3px solid ${active ? C.gold : "transparent"}`,
           transition: "background 0.12s, color 0.12s",
-          marginLeft: -3,
+          marginLeft: compact ? 0 : -3,
         }}
       >
         <Icon size={15} color={active ? C.gold : C.textMuted} strokeWidth={active ? 2.2 : 1.8} />
-        {label}
+        {!compact && label}
       </Link>
     );
   }
 
-  function NavBody({ onItemClick }: { onItemClick?: () => void }) {
+  function NavBody({ onItemClick, compact }: { onItemClick?: () => void; compact?: boolean }) {
     return (
       <nav style={{ flex: 1, padding: "12px 10px", display: "flex", flexDirection: "column", gap: 4, overflowY: "auto" }}>
         {NAV_GROUPS.map(group => {
@@ -141,15 +162,17 @@ export default function Sidebar({ children, eventTitle, user }: {
           if (!visible.length) return null;
           return (
             <div key={group.label} style={{ marginBottom: 4 }}>
-              <p style={{
-                fontSize: 10, fontWeight: 700, color: C.textMuted,
-                letterSpacing: "0.09em", textTransform: "uppercase",
-                padding: "6px 15px 4px", margin: 0,
-              }}>
-                {group.label}
-              </p>
+              {compact
+                ? <div style={{ height: 1, background: C.border, margin: "6px 10px 10px" }} />
+                : <p style={{
+                    fontSize: 10, fontWeight: 700, color: C.textMuted,
+                    letterSpacing: "0.09em", textTransform: "uppercase",
+                    padding: "6px 15px 4px", margin: 0,
+                  }}>
+                    {group.label}
+                  </p>}
               {visible.map(item => (
-                <NavItem key={item.href} {...item} onClick={onItemClick} />
+                <NavItem key={item.href} {...item} onClick={onItemClick} compact={compact} />
               ))}
             </div>
           );
@@ -175,6 +198,37 @@ export default function Sidebar({ children, eventTitle, user }: {
         <p style={{ fontSize: 13, fontWeight: 700, color: C.text, lineHeight: 1.2, margin: 0 }}>{eventTitle}</p>
         <p style={{ fontSize: 10, color: C.textMuted, marginTop: 1 }}>Admin Panel</p>
       </div>
+    </div>
+  );
+
+  const LogoMark = (
+    <div title={eventTitle} style={{
+      width: 34, height: 34, borderRadius: 9,
+      background: "linear-gradient(135deg,#1a1a2e,#16213e)",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      fontSize: 14, fontWeight: 700, color: C.gold,
+    }}>
+      {eventTitle.charAt(0)}
+    </div>
+  );
+
+  const iconBtn: React.CSSProperties = { background: "transparent", border: "none", cursor: "pointer", padding: 6, borderRadius: 6, color: C.textMuted, display: "flex", alignItems: "center" };
+
+  const CompactBottomBar = (
+    <div style={{ padding: "10px 0", borderTop: `1px solid ${C.border}`, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+      <div title={displayName} style={{
+        width: 30, height: 30, borderRadius: "50%",
+        background: "linear-gradient(135deg,#1a1a2e,#16213e)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        fontSize: 11, fontWeight: 700, color: C.gold,
+      }}>
+        {initials}
+      </div>
+      <a href="/login" title="Switch module" aria-label="Switch module" style={iconBtn}><LayoutGrid size={14} /></a>
+      <button onClick={logout} title="Sign out" aria-label="Sign out" style={iconBtn}><LogOut size={14} /></button>
+      <button onClick={toggleCollapse} title="Expand sidebar" aria-label="Expand sidebar" style={{ ...iconBtn, background: "#F1F5F9", color: C.textSub }}>
+        <ChevronRight size={14} />
+      </button>
     </div>
   );
 
@@ -213,9 +267,17 @@ export default function Sidebar({ children, eventTitle, user }: {
         >
           <LogOut size={15} />
         </button>
+        {desktop && (
+          <button onClick={toggleCollapse} title="Collapse sidebar" aria-label="Collapse sidebar"
+            style={{ ...iconBtn, background: "#F1F5F9", color: C.textSub }}>
+            <ChevronLeft size={14} />
+          </button>
+        )}
       </div>
     </div>
   );
+
+  const sideW = collapsed ? COLLAPSED_W : SIDEBAR_W;
 
   return (
     <ToastProvider>
@@ -226,15 +288,16 @@ export default function Sidebar({ children, eventTitle, user }: {
 
         {desktop && (
           <aside style={{
-            width: 232, position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 20,
+            width: sideW, position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 20,
             background: C.surface, borderRight: `1px solid ${C.border}`,
             display: "flex", flexDirection: "column",
+            transition: "width 0.2s ease", overflow: "hidden",
           }}>
-            <div style={{ padding: "18px 16px 14px", borderBottom: `1px solid ${C.border}` }}>
-              {Logo}
+            <div style={{ padding: collapsed ? "18px 0" : "18px 16px 14px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: collapsed ? "center" : "flex-start" }}>
+              {collapsed ? LogoMark : Logo}
             </div>
-            <NavBody />
-            {BottomBar}
+            <NavBody compact={collapsed} />
+            {collapsed ? CompactBottomBar : BottomBar}
           </aside>
         )}
 
@@ -265,7 +328,7 @@ export default function Sidebar({ children, eventTitle, user }: {
           </>
         )}
 
-        <main style={{ flex: 1, marginLeft: desktop ? 232 : 0, minWidth: 0, display: "flex", flexDirection: "column" }}>
+        <main style={{ flex: 1, marginLeft: desktop ? sideW : 0, minWidth: 0, display: "flex", flexDirection: "column", transition: "margin-left 0.2s ease" }}>
           <div style={{
             height: 54, background: C.surface, borderBottom: `1px solid ${C.border}`,
             display: "flex", alignItems: "center",

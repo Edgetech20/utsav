@@ -5,6 +5,7 @@ import { Upload, Trash2 } from "lucide-react";
 import { C, Button, Spinner } from "@/app/admin/dashboard/ui";
 import { useToast } from "@/app/admin/dashboard/toast";
 import DeptManager, { type DeptFormState } from "@/app/camp/(auth)/manage/departments/DeptManager";
+import { useCampUser } from "@/app/camp/(auth)/CampNav";
 import { buildCardsHTML, parseLayout, CARD_SIZES, type CardOpts, type FieldKey } from "../card";
 
 const label: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: C.textSub, textTransform: "uppercase", letterSpacing: "0.07em", display: "block", marginBottom: 6 };
@@ -84,16 +85,40 @@ function CardDesign({ form, setForm, titles }: { form: DeptFormState; setForm: (
   );
 }
 
+// Super admin only: the role this department's volunteers get when they sign in to the volunteer app
+function AppRole({ form, setForm, roles }: { form: DeptFormState; setForm: (f: DeptFormState) => void; roles: Array<{ id: number; name: string }> }) {
+  return (
+    <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 14 }}>
+      <span style={label}>Volunteer app access</span>
+      <select value={form.roleId} onChange={e => setForm({ ...form, roleId: e.target.value })}
+        style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, background: C.surface, color: C.text }}>
+        <option value="">No module — ID card and info only</option>
+        {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+      </select>
+      <p style={{ fontSize: 11, color: C.textMuted, margin: "6px 0 0", lineHeight: 1.5 }}>
+        Volunteers in this department get this role&apos;s permissions when they sign in with their ID and PIN.
+      </p>
+    </div>
+  );
+}
+
 export default function VolunteerDepartmentsPage() {
+  const user = useCampUser();
+  const isSuper = user.role === "super";
   const [titles, setTitles] = useState<CardOpts>({});
+  const [roles, setRoles] = useState<Array<{ id: number; name: string }>>([]);
   useEffect(() => {
     fetch("/api/volunteer/settings").then(r => r.json()).then(s => setTitles({ title: s.event_title, titleSub: s.event_title_sub, size: s.vol_card_size }));
-  }, []);
+    if (isSuper) fetch("/api/admin/roles").then(r => r.json()).then(r => Array.isArray(r) && setRoles(r)).catch(() => {});
+  }, [isSuper]);
 
   return (
     <DeptManager
       api="/api/volunteer/departments" sub="Volunteer teams, their ID prefixes and ID card designs" members="volunteers" idLabel="IDs"
-      extra={(form, setForm) => <CardDesign form={form} setForm={setForm} titles={titles} />}
+      extra={(form, setForm) => <>
+        {isSuper && <AppRole form={form} setForm={setForm} roles={roles} />}
+        <CardDesign form={form} setForm={setForm} titles={titles} />
+      </>}
     />
   );
 }

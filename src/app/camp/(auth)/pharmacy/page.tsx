@@ -13,6 +13,7 @@ type Patient  = {
   id: number; token: string; name: string; age: number; gender: string;
   mobile: string; problem: string | null; status: string;
   department: { name: string };
+  labPending?: number;
 };
 type LineItem = { medicineId: number; name: string; unit: string; quantity: number; dosage: string };
 
@@ -91,6 +92,13 @@ function DispenseModal({ patient, medicines, onClose, onSuccess }: {
               <p style={{ fontSize: 11, color: "#92400E", margin: 0 }}>
                 <strong>Chief Complaint:</strong> {patient.problem}
               </p>
+            </div>
+          )}
+
+          {/* Warn only — the lab can still finish after the patient leaves pharmacy */}
+          {!!patient.labPending && (
+            <div role="status" style={{ background: "#FFFBEB", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "#92400E" }}>
+              <strong>{patient.labPending} lab test{patient.labPending > 1 ? "s" : ""} still pending.</strong> You can dispense now; results will appear on the prescription once entered.
             </div>
           )}
 
@@ -281,6 +289,7 @@ export default function PharmacyPage() {
                   <Td>
                     <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{p.name}</span>
                     <p style={{ fontSize: 11, color: C.textMuted, margin: 0 }}>{p.age} · {p.gender}</p>
+                    {!!p.labPending && <p style={{ fontSize: 10, fontWeight: 700, color: "#B45309", margin: "2px 0 0" }}>Lab pending · {p.labPending} test{p.labPending > 1 ? "s" : ""}</p>}
                   </Td>
                   <Td><span style={{ fontSize: 12, color: C.textSub }}>{p.department.name}</span></Td>
                   <Td><span style={{ fontSize: 12, color: C.textSub, fontStyle: p.problem ? "normal" : "italic" }}>{p.problem ?? "—"}</span></Td>

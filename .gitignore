@@ -40,3 +40,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+/certificates
+
+# edge box: holds the edge key and camera passwords
+edge/config.json
+# people counter: python env and downloaded model
+.venv-surv/
+*.pt
+
+# WhatsApp bot login session (acts as a password) and cache
+.wwebjs_auth/
+.wwebjs_cache/

@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
       mobile:  pick(data, "mobile", "phone", "whatsapp", "contact"),
       address: pick(data, "address", "village", "locality", "area"),
       department, departmentId: match?.id ?? null,
+      answers: data, // everything they filled, shown for reference in the import modal
     }];
   });
 

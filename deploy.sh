@@ -49,6 +49,16 @@ node node_modules/prisma/build/index.js db push --accept-data-loss
 echo "==> Running roles migration (one-time)..."
 npx --no-install jiti scripts/migrate-roles.ts
 
+# ── People counter (Python, started by the server itself) ──
+# ponytail: CPU-only torch keeps it ~1 GB; drop the index-url line on a GPU server
+if [ ! -x ".venv-surv/bin/python" ]; then
+  echo "==> Setting up people counter (one time, a few minutes)..."
+  apt-get install -y python3-venv >/dev/null 2>&1 || true
+  python3 -m venv .venv-surv
+  .venv-surv/bin/pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+  .venv-surv/bin/pip install -q ultralytics
+fi
+
 # ── Build ───────────────────────────────────────────────────
 echo "==> Building..."
 npm run build

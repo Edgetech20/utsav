@@ -40,7 +40,8 @@ export const PERMISSIONS: PermGroup[] = [
     { key: "camp:register", label: "Register patients" },
     { key: "camp:consult",  label: "Doctor console" },
     { key: "camp:dispense", label: "Pharmacy / dispense" },
-    { key: "camp:manage",   label: "Manage departments, doctors, medicines" },
+    { key: "camp:lab",      label: "Lab — enter test results" },
+    { key: "camp:manage",   label: "Manage departments, doctors, medicines, lab tests" },
     { key: "camp:delete",   label: "Delete patients" },
   ]},
   { label: "Volunteers", perms: [
@@ -48,6 +49,26 @@ export const PERMISSIONS: PermGroup[] = [
     { key: "volunteer:edit",       label: "Add / edit volunteers" },
     { key: "volunteer:delete",     label: "Delete volunteers" },
     { key: "volunteer:print_card", label: "Print ID cards" },
+    { key: "volunteer:leader",     label: "Assign department team leaders" },
+    { key: "volunteer:attendance", label: "Take attendance for all departments" },
+  ]},
+  { label: "Accommodation", perms: [
+    { key: "accommodation:view",     label: "View rooms, requests & reports" },
+    { key: "accommodation:allocate", label: "Assign rooms, confirm & notify, reject" },
+    { key: "accommodation:checkin",  label: "Check-in desk" },
+    { key: "accommodation:manage",   label: "Manage buildings, rooms & settings" },
+  ]},
+  { label: "Parking", perms: [
+    { key: "parking:view",     label: "View live board & vehicles" },
+    { key: "parking:allocate", label: "Add vehicles, assign lots, confirm & notify, reject" },
+    { key: "parking:gate",     label: "Gate — scan, mark in / out, walk-ins" },
+    { key: "parking:manage",   label: "Manage lots & settings" },
+  ]},
+  { label: "Surveillance", perms: [
+    { key: "surveillance:view",     label: "Dashboard, crowd counts & reports" },
+    { key: "surveillance:monitor",  label: "Acknowledge / shelve alarms, set manual counts" },
+    { key: "surveillance:mobilise", label: "Post volunteers, mobilise, release, broadcast" },
+    { key: "surveillance:manage",   label: "Map, zones, cameras & settings" },
   ]},
 ];
 
@@ -75,8 +96,16 @@ export const STARTER_ROLES: Array<{ name: string; description: string; perms: st
   { name: "Camp Admin",        description: "Full medical camp access",          perms: all("camp") },
   { name: "Camp Doctor",       description: "Doctor console",                    perms: ["camp:view", "camp:consult"] },
   { name: "Pharmacist",        description: "Pharmacy queue",                    perms: ["camp:view", "camp:dispense"] },
+  { name: "Lab Technician",    description: "Lab queue — enter test results",    perms: ["camp:view", "camp:lab"] },
   { name: "Registration Desk", description: "Patient registration",              perms: ["camp:view", "camp:register"] },
   { name: "Camp Viewer",       description: "Camp reports, read-only",           perms: ["camp:view"] },
+  { name: "Accommodation Admin", description: "Full accommodation module access", perms: all("accommodation") },
+  { name: "Accommodation Desk",  description: "Check guests in and out",         perms: ["accommodation:view", "accommodation:checkin"] },
+  { name: "Parking Admin",       description: "Full parking module access",       perms: all("parking") },
+  { name: "Gate Volunteer",      description: "Parking gate — scan and mark in / out", perms: ["parking:view", "parking:gate"] },
+  { name: "Surveillance Admin",  description: "Full surveillance module access",  perms: all("surveillance") },
+  { name: "Control Room",        description: "Watch crowd status, handle alarms, mobilise volunteers", perms: ["surveillance:view", "surveillance:monitor", "surveillance:mobilise"] },
+  { name: "Surveillance Viewer", description: "Crowd dashboard and reports, read-only", perms: ["surveillance:view"] },
   { name: "Volunteer Admin",   description: "Full volunteer module access",      perms: all("volunteer") },
   { name: "BPO Caller",        description: "Calls their auto-assigned RSVP guests: edit details, add and edit own call notes; no delete", perms: ["rsvp:view", "rsvp:edit", "rsvp:caller"] },
 ];

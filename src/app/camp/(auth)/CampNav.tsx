@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   UserPlus, Stethoscope, Users, BarChart2, Pill, Package, FileText,
   LogOut, LayoutGrid, Menu, X, Tent, Building2,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, FlaskConical, TestTubes,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { ToastProvider } from "@/app/admin/dashboard/toast";
@@ -78,9 +78,14 @@ export default function CampNav({
 
   useEffect(() => { setDrawer(false); }, [pathname]);
 
+  // Volunteer-app users stay in the app: their home and sign-out go back to /app
+  const vol = !!user.volunteerId;
+  const switchHref = vol ? "/app" : "/login";
+  const switchLabel = vol ? "Back to volunteer app" : "Switch module";
+
   async function logout() {
-    await fetch("/api/admin-login", { method: "DELETE" });
-    window.location.assign(cfg.login);
+    await fetch(vol ? "/api/volunteer/login" : "/api/admin-login", { method: "DELETE" });
+    window.location.assign(vol ? "/app" : cfg.login);
   }
 
   const campPerms    = user.permissions.filter(p => p.resource === "camp").map(p => p.action);
@@ -91,6 +96,7 @@ export default function CampNav({
   const isDoctor     = has("consult");
   const isPharmacist = has("dispense");
   const isMedical    = has("register");
+  const isLab        = has("lab");
 
   const roleLabel = isSuper ? "Super Admin" : user.roles.join(" · ") || "Member";
 
@@ -103,6 +109,10 @@ export default function CampNav({
     { label: "Reports",   href: "/camp/pharmacy/reports", icon: FileText, visible: hasAny },
     { label: "Medicines", href: "/camp/manage/medicines", icon: Package,  visible: hasEdit },
   ];
+  const LAB: NavLink[] = [
+    { label: "Lab Queue", href: "/camp/lab",              icon: FlaskConical, visible: isLab },
+    { label: "Lab Tests", href: "/camp/manage/lab-tests", icon: TestTubes,    visible: hasEdit },
+  ];
   const NAV: NavLink[] = [
     { label: "Patient",        href: "/camp/register",  icon: UserPlus,    visible: hasEdit || isMedical },
     { label: "Doctor",         href: "/camp/doctor",    icon: Stethoscope, visible: isDoctor },
@@ -112,7 +122,7 @@ export default function CampNav({
 
   const cfg: ModuleCfg = mod ?? {
     name: "Medical Camp", icon: Tent, home: "/camp", login: "/login", roleLabel,
-    sections: [{ label: "Manage", links: MANAGE }, { label: "Pharmacy", links: PHARMACY }, { label: "", links: NAV }],
+    sections: [{ label: "Manage", links: MANAGE }, { label: "Pharmacy", links: PHARMACY }, { label: "Lab", links: LAB }, { label: "", links: NAV }],
   };
   const ModIcon  = cfg.icon;
   const sections = cfg.sections.map(s => ({ ...s, links: s.links.filter(l => l.visible) })).filter(s => s.links.length);
@@ -251,7 +261,7 @@ export default function CampNav({
                   <div title={displayName} style={{ width: 30, height: 30, borderRadius: "50%", background: "linear-gradient(135deg,#1a1a2e,#16213e)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: C.gold, cursor: "default" }}>
                     {initials}
                   </div>
-                  <a href="/login" title="Switch module" aria-label="Switch module" style={{ padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}><LayoutGrid size={14} /></a>
+                  <a href={switchHref} title={switchLabel} aria-label={switchLabel} style={{ padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}><LayoutGrid size={14} /></a>
                   <button onClick={logout} title="Sign out" style={{ border: "none", background: "transparent", cursor: "pointer", padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}>
                     <LogOut size={14} />
                   </button>
@@ -268,12 +278,12 @@ export default function CampNav({
                     <div style={{ minWidth: 0 }}>
                       <p style={{ fontSize: 12, fontWeight: 600, color: C.text, margin: 0, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayName}</p>
                       <p style={{ fontSize: 10, color: C.textMuted, margin: 0 }}>
-                        {cfg.roleLabel}
+                        {vol ? "Volunteer" : cfg.roleLabel}
                       </p>
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-                    <a href="/login" title="Switch module" aria-label="Switch module" style={{ padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}><LayoutGrid size={14} /></a>
+                    <a href={switchHref} title={switchLabel} aria-label={switchLabel} style={{ padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}><LayoutGrid size={14} /></a>
                     <button onClick={logout} title="Sign out" style={{ border: "none", background: "transparent", cursor: "pointer", padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}>
                       <LogOut size={14} />
                     </button>
@@ -310,7 +320,7 @@ export default function CampNav({
               <div style={{ width: 28, height: 28, borderRadius: "50%", background: "linear-gradient(135deg,#1a1a2e,#16213e)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, color: C.gold }}>
                 {initials}
               </div>
-              <a href="/login" title="Switch module" aria-label="Switch module" style={{ padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}><LayoutGrid size={14} /></a>
+              <a href={switchHref} title={switchLabel} aria-label={switchLabel} style={{ padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}><LayoutGrid size={14} /></a>
               <button onClick={logout} title="Sign out" style={{ border: "none", background: "transparent", cursor: "pointer", padding: 5, borderRadius: 6, color: C.textMuted, display: "flex" }}>
                 <LogOut size={15} />
               </button>

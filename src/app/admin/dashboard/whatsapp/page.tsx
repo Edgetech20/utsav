@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw } from "lucide-react";
+import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause } from "lucide-react";
 import { C, Button, Badge, Card, Spinner, Table, Thead, Th, Tbody, Td, Tr, Skeleton, Empty, Pagination, useDesktop } from "../ui";
 import { useToast } from "../toast";
 
 type WaStatus  = { status: string; qr?: string; updatedAt?: string };
+/** The bot rewrites the QR every ~20s while it waits; an older one is from a bot that has stopped and can't be scanned. */
+const qrLive = (wa: WaStatus) => wa.status === "qr" && !!wa.qr && !!wa.updatedAt && Date.now() - new Date(wa.updatedAt).getTime() < 90_000;
 type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null };
 type Template  = { id: number; key: string; name: string; body: string; enabled: boolean };
 type Recipient = { name: string; mobile: string };
@@ -103,7 +105,7 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
     return () => clearInterval(id);
   }, []);
 
-  const isQr        = wa.status === "qr" && !!wa.qr;
+  const isQr        = qrLive(wa);
   const isConnected = wa.status === "connected" || wa.status === "authenticated";
 
   useEffect(() => { if (isConnected) onClose(); }, [isConnected, onClose]);
@@ -158,7 +160,7 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
 function ConnectTab({ wa, onConnect, onShowQr }: { wa: WaStatus; onConnect: () => void; onShowQr: () => void }) {
   const isStale     = wa.updatedAt ? (Date.now() - new Date(wa.updatedAt).getTime()) > 30000 : false;
   const isConnected = (wa.status === "connected" || wa.status === "authenticated") && !isStale;
-  const isQr        = wa.status === "qr" && !!wa.qr;
+  const isQr        = qrLive(wa);
   const isStarting  = wa.status === "starting";
   const needsStart  = !isConnected && !isQr && !isStarting;
 
@@ -213,6 +215,8 @@ function ConnectTab({ wa, onConnect, onShowQr }: { wa: WaStatus; onConnect: () =
         )}
       </Card>
 
+      <SendingControls />
+
       <Card padding="16px 20px">
         <p style={{ fontSize: 13, fontWeight: 700, color: C.text, margin: "0 0 12px" }}>How to connect</p>
         {[
@@ -231,6 +235,87 @@ function ConnectTab({ wa, onConnect, onShowQr }: { wa: WaStatus; onConnect: () =
         ))}
       </Card>
     </div>
+  );
+}
+
+// ── Stop / start each type of WhatsApp message ───────────────────────────────
+// RSVP uses the rsvp_auto template's On/Off; the rest are queue sources the bot skips while stopped (/api/wa-pause).
+// Stopped messages are not lost: they stay queued and send, in order, after Start.
+const MSG_TYPES: Array<{ key: string; label: string; desc: string }> = [
+  { key: "rsvp",          label: "RSVP confirmations",     desc: "Auto reply when someone submits the RSVP form" },
+  { key: "volunteer",     label: "Volunteer app access",   desc: "App link, ID and PIN for registered volunteers" },
+  { key: "parking",       label: "Parking passes",         desc: "Pass link when a vehicle is confirmed or rejected" },
+  { key: "accommodation", label: "Accommodation",          desc: "Room allotment and rejection messages" },
+  { key: "surveillance",  label: "Surveillance mobilise",  desc: "Volunteer call-outs and broadcasts from crowd control" },
+  { key: "form",          label: "Form replies",           desc: "Auto replies from dynamic forms" },
+  { key: "broadcast",     label: "Broadcasts",             desc: "Messages sent from Templates → Broadcast" },
+  { key: "general",       label: "Other",                  desc: "Anything else queued by the system" },
+];
+
+function SendingControls() {
+  const { toast } = useToast();
+  const [rsvpOn, setRsvpOn] = useState<boolean | null>(null);
+  const [paused, setPaused] = useState<string[] | null>(null);
+  const [pending, setPending] = useState<Record<string, number>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+
+  function load() {
+    fetch("/api/wa-template").then(r => r.json())
+      .then((ts: Template[]) => setRsvpOn(!!ts.find?.(t => t.key === "rsvp_auto")?.enabled)).catch(() => {});
+    fetch("/api/wa-pause").then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) { setPaused(d.paused); setPending(d.pending ?? {}); } }).catch(() => {});
+  }
+  useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
+
+  const running = (k: string) => k === "rsvp" ? !!rsvpOn : !(paused ?? []).includes(k);
+
+  async function flip(k: string, label: string) {
+    const on = running(k);
+    setBusy(k);
+    const r = k === "rsvp"
+      ? await fetch("/api/wa-template", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: "rsvp_auto", enabled: !on }) }).catch(() => null)
+      : await fetch("/api/wa-pause", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: k, paused: on }) }).catch(() => null);
+    setBusy(null);
+    if (!r?.ok) { toast(r?.status === 403 ? "You don't have permission to change WhatsApp sending" : "Failed. Try again.", "error"); return; }
+    if (k === "rsvp") setRsvpOn(!on); else setPaused((await r.json()).paused);
+    toast(`${label}: ${on ? "stopped" : "sending"}`, "success");
+  }
+
+  if (rsvpOn === null || paused === null) return null;
+  const stopped = MSG_TYPES.filter(t => !running(t.key)).length;
+
+  return (
+    <Card padding={0}>
+      <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <div>
+          <p style={{ fontSize: 13, fontWeight: 700, color: C.text, margin: 0 }}>Message types</p>
+          <p style={{ fontSize: 12, color: C.textSub, margin: "2px 0 0" }}>Stopped messages wait in the queue and send after you press Start.</p>
+        </div>
+        {stopped > 0 && <Badge variant="red" dot>{stopped} stopped</Badge>}
+      </div>
+      {MSG_TYPES.map((t, i) => {
+        const on = running(t.key);
+        const waiting = t.key === "rsvp" ? 0 : pending[t.key] ?? 0;
+        return (
+          <div key={t.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 20px", borderTop: i ? `1px solid ${C.borderLight}` : "none" }}>
+            <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: on ? C.green : C.red, boxShadow: on ? "0 0 0 3px rgba(16,185,129,0.15)" : "none" }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p style={{ fontSize: 13, fontWeight: 600, color: C.text, margin: 0 }}>
+                {t.label}
+                {!on && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, color: C.red }}>Stopped</span>}
+              </p>
+              <p style={{ fontSize: 12, color: C.textMuted, margin: "2px 0 0" }}>
+                {t.desc}{waiting > 0 && <span style={{ color: on ? C.textSub : C.orange, fontWeight: 600 }}> · {waiting} waiting</span>}
+              </p>
+            </div>
+            <Button size="sm" variant={on ? "danger" : "primary"} icon={on ? <Pause size={13} /> : <Play size={13} />} loading={busy === t.key}
+              onClick={() => flip(t.key, t.label)} aria-label={`${on ? "Stop" : "Start"} ${t.label}`} style={{ minWidth: 78 }}>
+              {on ? "Stop" : "Start"}
+            </Button>
+          </div>
+        );
+      })}
+    </Card>
   );
 }
 

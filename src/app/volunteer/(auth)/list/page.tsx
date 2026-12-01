@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { UserPlus, Pencil, Trash2, Printer, Inbox, X, Save, Users } from "lucide-react";
+import { UserPlus, Pencil, Trash2, Printer, Inbox, X, Save, Users, Crown, KeyRound, DoorOpen } from "lucide-react";
 import { C, Button, Search, PageHeader, Table, Thead, Th, Tbody, Td, Tr, Card, Empty, Spinner, Pagination, useDesktop } from "@/app/admin/dashboard/ui";
 import { useToast } from "@/app/admin/dashboard/toast";
 import { useCampUser } from "@/app/camp/(auth)/CampNav";
-import { volCanEdit, volCanDelete } from "../VolNav";
+import { volCanEdit, volCanDelete, volCanLeader } from "../VolNav";
 import { printCards } from "../card";
 
 type Dept = { id: number; code: string; name: string; isActive: boolean };
-type Vol  = { id: number; code: string; name: string; mobile: string; address: string | null; departmentId: number; department: Dept };
-type Pending = { responseId: number; name: string; mobile: string; address: string; department: string; departmentId: number | null };
+type Vol  = { id: number; code: string; name: string; mobile: string; address: string | null; isLeader: boolean; departmentId: number; department: Dept; answers: Record<string, unknown>;
+  hasPin: boolean; pinStatus: "pending" | "sent" | "failed" | null; lockedUntil: string | null;
+  gateLot: { name: string } | null }; // parking gate their team leader posted them at
+type Pending = { responseId: number; name: string; mobile: string; address: string; department: string; departmentId: number | null; answers: Record<string, unknown> };
 
+// Linked-form answer whose label is a whole word match ("Village" must not match "age")
+const answer = (a: Record<string, unknown>, re: RegExp) => String(Object.entries(a).find(([k]) => re.test(k))?.[1] ?? "").trim();
 const EMPTY = { name: "", mobile: "", address: "", departmentId: "" };
 const field: React.CSSProperties = { padding: "8px 11px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, color: C.text, background: C.surface, outline: "none", width: "100%", boxSizing: "border-box" };
 const PER_PAGE = 25;
@@ -34,6 +38,7 @@ export default function VolunteerListPage() {
   const user = useCampUser();
   const edit = volCanEdit(user);
   const canDel = volCanDelete(user);
+  const canLeader = volCanLeader(user);
   const desktop = useDesktop();
   const { toast } = useToast();
 
@@ -48,6 +53,7 @@ export default function VolunteerListPage() {
   const [form,    setForm]    = useState<typeof EMPTY | null>(null);
   const [editId,  setEditId]  = useState<number | null>(null);
   const [saving,  setSaving]  = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
   const [delId,   setDelId]   = useState<number | null>(null);
 
   const [pending, setPending] = useState<Pending[] | null>(null);
@@ -108,8 +114,28 @@ export default function VolunteerListPage() {
     const data = await res.json();
     setSaving(false);
     if (!res.ok) { toast(data.error ?? "Failed", "error"); return; }
-    toast(editId ? `Saved · ${data.code}` : `Registered · ID ${data.code}`, "success");
+    toast(editId ? `Saved · ${data.code}` : `Registered · ID ${data.code} · PIN sent on WhatsApp`, "success");
     setForm(null);
+    load();
+  }
+
+  // New PIN + WhatsApp (app link, ID, PIN). The old PIN stops working, so confirm when replacing one.
+  async function sendPin(list: Vol[]) {
+    const replacing = list.filter(v => v.hasPin).length;
+    if (replacing && !confirm(`${replacing} volunteer(s) already have a PIN. Send a new one? Their old PIN will stop working.`)) return;
+    setPinBusy(true);
+    const res = await fetch("/api/volunteer/pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: list.map(v => v.id) }) });
+    const data = await res.json().catch(() => ({}));
+    setPinBusy(false);
+    if (!res.ok) { toast(data.error ?? "Failed to send PIN", "error"); return; }
+    toast(`PIN queued on WhatsApp for ${data.sent}`, "success");
+    load();
+  }
+
+  async function setLeader(v: Vol) {
+    const res = await fetch("/api/volunteer", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: v.id, isLeader: !v.isLeader }) });
+    if (!res.ok) { toast("Failed to update team leader", "error"); return; }
+    toast(v.isLeader ? `${v.name} is no longer team leader` : `${v.name} is now team leader of ${v.department.name}`, "success");
     load();
   }
 
@@ -141,7 +167,7 @@ export default function VolunteerListPage() {
   }
 
   const shownPending = (pending ?? []).filter(p => !impQ.trim() ||
-    [p.name, p.mobile, p.address, p.department].join(" ").toLowerCase().includes(impQ.trim().toLowerCase()));
+    [p.name, ...Object.values(p.answers)].join(" ").toLowerCase().includes(impQ.trim().toLowerCase()));
 
   // Bulk: set one department on all ticked entries, or register all ticked entries
   function setDeptForSelected(departmentId: number | null) {
@@ -174,6 +200,9 @@ export default function VolunteerListPage() {
               onClick={() => print(selected.length ? selected : filtered)}>
               Print ID Cards ({selected.length || filtered.length})
             </Button>
+            {edit && selected.length > 0 && (
+              <Button variant="ghost" icon={<KeyRound size={14} />} loading={pinBusy} onClick={() => sendPin(selected)}>Send PIN ({selected.length})</Button>
+            )}
             {edit && formName && (
               <Button variant="ghost" icon={<Inbox size={14} />} onClick={() => setShowImport(true)}>Import ({pending?.length ?? 0})</Button>
             )}
@@ -191,7 +220,7 @@ export default function VolunteerListPage() {
           <Thead>
             <Tr>
               <Th style={{ width: 32 }}><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(filtered.map(v => v.id)))} title="Select all shown" /></Th>
-              <Th>ID</Th><Th>Name</Th><Th>Mobile</Th><Th>Department</Th>{desktop && <Th>Address</Th>}
+              <Th>ID</Th><Th>Name</Th><Th>Gender</Th><Th>Age</Th><Th>Mobile</Th><Th>Department</Th>{desktop && <Th>Address</Th>}
               <Th style={{ textAlign: "right" }}>Actions</Th>
             </Tr>
           </Thead>
@@ -199,14 +228,42 @@ export default function VolunteerListPage() {
             {paginated.map(v => (
               <Tr key={v.id}>
                 <Td><input type="checkbox" checked={sel.has(v.id)} onChange={() => toggle(v.id)} /></Td>
-                <Td><span style={{ fontWeight: 800, color: C.gold, letterSpacing: "0.05em", whiteSpace: "nowrap" }}>{v.code}</span></Td>
-                <Td><span style={{ fontWeight: 600 }}>{v.name}</span></Td>
+                <Td>
+                  <span style={{ fontWeight: 800, color: C.gold, letterSpacing: "0.05em", whiteSpace: "nowrap" }}>{v.code}</span>
+                  {(() => {
+                    const locked = v.lockedUntil && new Date(v.lockedUntil) > new Date();
+                    const [txt, col] = locked ? ["Locked", C.red] : !v.hasPin ? ["No PIN", C.textMuted]
+                      : v.pinStatus === "failed" ? ["PIN not sent", C.red] : v.pinStatus === "sent" ? ["PIN sent", C.green] : ["PIN queued", C.orange];
+                    return <span style={{ display: "block", fontSize: 10, fontWeight: 600, color: col, whiteSpace: "nowrap" }}>{txt}</span>;
+                  })()}
+                </Td>
+                <Td>
+                  <span style={{ fontWeight: 600 }}>{v.name}</span>
+                  {v.isLeader && (
+                    <span style={{ marginLeft: 6, display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 20, fontSize: 10, fontWeight: 700, background: C.goldBg, color: C.gold, border: `1px solid ${C.goldBorder}`, whiteSpace: "nowrap", verticalAlign: "middle" }}>
+                      <Crown size={10} /> Leader
+                    </span>
+                  )}
+                </Td>
+                <Td><span style={{ fontSize: 12, color: C.textSub }}>{answer(v.answers, /\b(gender|sex)\b/i) || "—"}</span></Td>
+                <Td><span style={{ fontSize: 12, color: C.textSub }}>{answer(v.answers, /\bage\b/i) || "—"}</span></Td>
                 <Td><span style={{ fontFamily: "monospace", fontSize: 12, color: C.textSub }}>{v.mobile}</span></Td>
-                <Td><span style={{ fontSize: 12, color: C.textSub }}>{v.department.name}</span></Td>
+                <Td>
+                  <span style={{ display: "block", fontSize: 12, color: C.textSub }}>{v.department.name}</span>
+                  {v.gateLot && (
+                    <span title="Gate assigned by team leader" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, padding: "2px 8px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: C.goldBg, color: "#9A7B45", whiteSpace: "nowrap" }}>
+                      <DoorOpen size={11} aria-hidden /> {v.gateLot.name}
+                    </span>
+                  )}
+                </Td>
                 {desktop && <Td style={{ maxWidth: 220 }}><span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12, color: C.textSub }}>{v.address || "—"}</span></Td>}
                 <Td>
                   <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
                     <Button variant="ghost" size="sm" icon={<Printer size={12} />} style={{ padding: "5px 8px" }} onClick={() => print([v])} title="Print ID card" />
+                    {edit && <Button variant="ghost" size="sm" icon={<KeyRound size={12} />} style={{ padding: "5px 8px" }} disabled={pinBusy} onClick={() => sendPin([v])}
+                      title={v.hasPin ? "Resend app PIN on WhatsApp" : "Send app PIN on WhatsApp"} aria-label={v.hasPin ? "Resend PIN" : "Send PIN"} />}
+                    {canLeader && <Button variant="ghost" size="sm" icon={<Crown size={12} />} style={{ padding: "5px 8px", color: v.isLeader ? C.gold : undefined }} onClick={() => setLeader(v)}
+                      title={v.isLeader ? "Remove as team leader" : `Make team leader of ${v.department.name}`} aria-label={v.isLeader ? "Remove as team leader" : "Make team leader"} />}
                     {edit && <Button variant="ghost" size="sm" icon={<Pencil size={12} />} style={{ padding: "5px 8px" }} onClick={() => openEdit(v)} title="Edit" />}
                     {canDel && <Button variant="ghost" size="sm" icon={<Trash2 size={12} />} style={{ padding: "5px 8px", color: C.red }} onClick={() => setDelId(v.id)} title="Delete" />}
                   </div>
@@ -289,8 +346,11 @@ export default function VolunteerListPage() {
                     onChange={() => setImpSel(s => { const n = new Set(s); n.has(p.responseId) ? n.delete(p.responseId) : n.add(p.responseId); return n; })} />
                   <div style={{ minWidth: 0 }}>
                     <p style={{ fontSize: 13, fontWeight: 600, color: C.text, margin: 0 }}>{p.name || <em style={{ color: C.red }}>no name</em>}</p>
-                    <p style={{ fontSize: 11, color: C.textMuted, margin: "2px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {p.mobile || "no mobile"}{p.address && ` · ${p.address}`}{p.department && ` · wants: ${p.department}`}
+                    <p style={{ fontSize: 11, color: C.textMuted, margin: "2px 0 0", lineHeight: 1.5 }}>
+                      {!p.mobile && <span style={{ color: C.red }}>no mobile · </span>}
+                      {Object.entries(p.answers).filter(([, v]) => String(v ?? "").trim() && String(v).trim() !== p.name).map(([k, v], i) => (
+                        <span key={k}>{i > 0 && " · "}<span style={{ color: C.textSub }}>{k}:</span> {Array.isArray(v) ? v.join(", ") : String(v)}</span>
+                      ))}
                     </p>
                   </div>
                   <select value={p.departmentId ?? ""} style={field}

@@ -42,5 +42,14 @@ export async function GET(req: NextRequest) {
   const doctorDone = departments.reduce((s, d) => s + d.doctorDone,  0);
   const completed  = departments.reduce((s, d) => s + d.completed,   0);
 
-  return NextResponse.json({ total, waiting, called, doctorDone, completed, departments });
+  const [labTests, labAgg] = await Promise.all([
+    db.campLabTest.findMany({ orderBy: [{ order: "asc" }, { name: "asc" }] }),
+    db.campLabOrder.groupBy({ by: ["testId", "status"], _count: { id: true } }),
+  ]);
+  const lab = labTests.map(t => {
+    const n = (status: string) => labAgg.find(a => a.testId === t.id && a.status === status)?._count.id ?? 0;
+    return { id: t.id, name: t.name, done: n("done"), pending: n("pending") };
+  }).filter(t => t.done || t.pending);
+
+  return NextResponse.json({ total, waiting, called, doctorDone, completed, departments, lab });
 }

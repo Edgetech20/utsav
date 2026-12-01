@@ -20,6 +20,7 @@ type DeptStat = {
 type Stats = {
   total: number; waiting: number; called: number; completed: number;
   departments: DeptStat[];
+  lab: Array<{ id: number; name: string; done: number; pending: number }>;
 };
 
 export default function ReportsPage() {
@@ -39,6 +40,7 @@ export default function ReportsPage() {
       ["Department", "Code", "Total", "Waiting", "Being Seen", "Completed"],
       ...stats.departments.map(d => [d.name, d.code, d.total, d.waiting, d.called, d.completed]),
       ["TOTAL", "", stats.total, stats.waiting, stats.called, stats.completed],
+      ...(stats.lab.length ? [[], ["Lab Test", "", "Done", "Pending"], ...stats.lab.map(t => [`"${t.name.replace(/"/g, '""')}"`, "", t.done, t.pending])] : []),
     ];
     const csv = rows.map(r => r.join(",")).join("\n");
     const a = document.createElement("a");
@@ -141,6 +143,24 @@ export default function ReportsPage() {
               <p style={{ fontSize: 14, fontWeight: 800, color: C.green,  margin: 0, textAlign: "right" as const, fontVariantNumeric: "tabular-nums" }}>{stats.completed}</p>
             </div>
           </div>
+
+          {/* Lab tests */}
+          {stats.lab.length > 0 && (
+            <div style={{ background: C.surface, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden", marginTop: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 80px 80px", padding: "10px 20px", borderBottom: `1px solid ${C.border}`, gap: 8 }}>
+                {["Lab Test", "Done", "Pending"].map(h => (
+                  <p key={h} style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase" as const, letterSpacing: "0.07em", margin: 0, textAlign: h === "Lab Test" ? "left" : "right" as const }}>{h}</p>
+                ))}
+              </div>
+              {stats.lab.map((t, i) => (
+                <div key={t.id} style={{ display: "grid", gridTemplateColumns: "1fr 80px 80px", padding: "12px 20px", gap: 8, alignItems: "center", borderBottom: i < stats.lab.length - 1 ? `1px solid ${C.border}` : "none" }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{t.name}</span>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: C.green,  margin: 0, textAlign: "right" as const, fontVariantNumeric: "tabular-nums" }}>{t.done}</p>
+                  <p style={{ fontSize: 14, fontWeight: 700, color: C.orange, margin: 0, textAlign: "right" as const, fontVariantNumeric: "tabular-nums" }}>{t.pending}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>

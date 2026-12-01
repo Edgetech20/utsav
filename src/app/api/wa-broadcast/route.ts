@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
       whatsapp: r.mobile,
       recipientName: r.name,
       message: message.trim().replace(/\{name\}/g, r.name.trim().split(" ")[0]),
+      source: "broadcast",
     })),
     skipDuplicates: false,
   });

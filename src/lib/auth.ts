@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { splitPerm } from "@/lib/permissions";
 
@@ -8,7 +9,36 @@ export type SessionUser = {
   role: string;
   roles: string[];
   permissions: Array<{ resource: string; action: string }>;
+  volunteerId?: number; // set when signed in through the volunteer app (ID + PIN)
 };
+
+// Staff and the volunteer app sign in separately, each with its own cookie
+export const STAFF_COOKIE = "admin_session";
+export const VOL_COOKIE = "vol_session";
+
+/** Volunteer app session → user whose permissions come from their department's role. */
+export async function getVolunteerByToken(token: string | undefined): Promise<SessionUser | null> {
+  if (!token) return null;
+  const s = await db.volSession.findUnique({
+    where: { token },
+    include: { volunteer: { include: { department: { include: { role: { include: { permissions: true } } } } } } },
+  });
+  if (!s) return null;
+  if (s.expiresAt < new Date()) {
+    await db.volSession.delete({ where: { token } }).catch(() => {});
+    return null;
+  }
+  const { volunteer: v } = s;
+  const role = v.department.isActive ? v.department.role : null; // inactive department = no access
+  return {
+    email: `volunteer:${v.code}`, // shown in change log; not a real address
+    name: v.name,
+    role: "volunteer",
+    roles: role ? [role.name] : [],
+    permissions: (role?.permissions ?? []).map(p => splitPerm(p.perm)),
+    volunteerId: v.id,
+  };
+}
 
 /** Resolve a session token to the user with permissions flattened from their roles. */
 export async function getUserByToken(token: string | undefined): Promise<SessionUser | null> {
@@ -40,9 +70,16 @@ export async function getUserByToken(token: string | undefined): Promise<Session
   };
 }
 
-/** Look up the session cookie and return the user, or null if invalid/expired. */
-export function getSessionUser(req: NextRequest): Promise<SessionUser | null> {
-  return getUserByToken(req.cookies.get("admin_session")?.value);
+/** API routes: staff session, else volunteer-app session (so volunteers can use their department's modules). */
+export async function getSessionUser(req: NextRequest): Promise<SessionUser | null> {
+  return (await getUserByToken(req.cookies.get(STAFF_COOKIE)?.value))
+    ?? getVolunteerByToken(req.cookies.get(VOL_COOKIE)?.value);
+}
+
+/** Server components / layouts: same lookup as getSessionUser, from the request cookies. */
+export async function currentUser(): Promise<SessionUser | null> {
+  const jar = await cookies();
+  return (await getUserByToken(jar.get(STAFF_COOKIE)?.value)) ?? getVolunteerByToken(jar.get(VOL_COOKIE)?.value);
 }
 
 /**

@@ -200,7 +200,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
           msg = msg.replace(new RegExp(`\\{${k}\\}`, "gi"), v);
         }
         await db.waQueue.create({
-          data: { whatsapp: phone, recipientName: name, message: msg },
+          data: { whatsapp: phone, recipientName: name, message: msg, source: "form" },
         });
       }
     }

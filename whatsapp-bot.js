@@ -131,8 +131,11 @@ async function sendQueue(client) {
     const cfg = await loadConfig();
     if (!isBusinessHours(cfg.wa_hours_from, cfg.wa_hours_to)) return;
 
+    // Message types an admin stopped on the WhatsApp page stay pending and send after they press Start
+    let paused = [];
+    try { paused = JSON.parse((await prisma.setting.findUnique({ where: { key: "wa_paused" } }))?.value || "[]"); } catch {}
     const rows = await prisma.waQueue.findMany({
-      where: { status: "pending" },
+      where: { status: "pending", ...(paused.length && { source: { notIn: paused } }) },
       orderBy: { createdAt: "asc" },
       take: 1,
     });
@@ -226,7 +229,12 @@ async function start() {
   botStarted = true;
   await setStatus("starting");
   console.log("[wa-bot] initializing…");
-  client.initialize();
+  // a failed launch / WhatsApp Web load used to hang silently on "initializing…"
+  client.initialize().catch(async e => {
+    console.error("[wa-bot] initialize failed:", e.message);
+    await setStatus("failed").catch(() => {});
+    process.exit(1);
+  });
 }
 
 // Export for use as a module (combined server mode)
