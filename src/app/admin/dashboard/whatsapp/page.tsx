@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause, LogOut } from "lucide-react";
+import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause, LogOut, Timer } from "lucide-react";
 import { C, Button, Badge, Card, Spinner, Table, Thead, Th, Tbody, Td, Tr, Skeleton, Empty, Pagination, useDesktop } from "../ui";
 import { useToast } from "../toast";
 
@@ -378,7 +378,80 @@ type Analytics = {
 };
 
 // ── Analytics tab ─────────────────────────────────────────────────────────────
-function AnalyticsTab() {
+// ── Next message countdown (per the Settings tab: gap, hours, daily cap) ─────
+type NextSend = {
+  state: "offline" | "off_hours" | "cap" | "empty" | "waiting" | "soon";
+  nextAt: string | null; now: string;
+  pending: number; todaySent: number; cap: number; etaSec: number | null;
+  intervalMin: number; intervalMax: number; hoursFrom: number; hoursTo: number;
+};
+
+const fmtDur = (sec: number) => {
+  const m = Math.max(1, Math.round(sec / 60));
+  if (m < 60) return `${m}m`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  const d = Math.round(m / 1440);
+  return `${d} day${d === 1 ? "" : "s"}`;
+};
+
+const fmtHour = (h: number) => `${((Math.floor(h) + 11) % 12) + 1}:${String(Math.round((h % 1) * 60)).padStart(2, "0")} ${h % 24 < 12 ? "AM" : "PM"}`;
+
+function NextSendCard() {
+  const [d, setD]       = useState<NextSend | null>(null);
+  const [left, setLeft] = useState(0); // seconds until nextAt
+  const due = useRef(0);               // nextAt in browser-clock ms (server/browser clock skew removed)
+
+  useEffect(() => {
+    const load = () => fetch("/api/wa-next").then(r => r.ok ? r.json() : null).then((n: NextSend | null) => {
+      if (!n) return;
+      due.current = n.nextAt ? Date.now() + (new Date(n.nextAt).getTime() - new Date(n.now).getTime()) : 0;
+      setD(n);
+    }).catch(() => {});
+    load();
+    const poll = setInterval(load, 10_000);
+    const tick = setInterval(() => setLeft(Math.max(0, Math.ceil((due.current - Date.now()) / 1000))), 250);
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, []);
+
+  if (!d) return <Card padding="16px 18px" style={{ gridColumn: "span 2" }}><Skeleton width={60} height={24} /><Skeleton width={90} height={11} style={{ marginTop: 6 }} /></Card>;
+
+  const counting = d.state === "waiting" && left > 0;
+  const mm = Math.floor(left / 60), ss = left % 60;
+  // [big value, colour, hover detail]
+  const [value, color, detail] = (
+    counting                ? [mm > 0 ? `${mm}m ${String(ss).padStart(2, "0")}s` : `${ss}s`, C.text, `Random gap of ${d.intervalMin}–${d.intervalMax}s between messages`] :
+    d.state === "waiting" || d.state === "soon"
+                            ? ["Now", C.green, "Gap is over; the bot sends within 10 seconds"] :
+    d.state === "empty"     ? ["Idle", C.textMuted, "No messages waiting in the queue"] :
+    d.state === "cap"       ? ["Cap hit", C.orange, `${d.todaySent} / ${d.cap} sent today. Resumes after midnight.`] :
+    d.state === "off_hours" ? [fmtHour(d.hoursFrom), C.orange, `Outside sending hours (${fmtHour(d.hoursFrom)} to ${fmtHour(d.hoursTo)} IST)`] :
+                              ["Offline", C.red, "Bot not connected"]
+  ) as [string, string, string];
+
+  return (
+    <Card padding="16px 18px" style={{ gridColumn: "span 2" }}>
+      <div style={{ display: "flex", gap: 16 }}>
+        <div title={detail} style={{ flex: 1, minWidth: 0 }}>
+          <p style={{ fontSize: 24, fontWeight: 800, color, margin: "0 0 4px", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{value}</p>
+          <p style={{ fontSize: 11, color: C.textMuted, margin: 0, display: "flex", alignItems: "center", gap: 4 }}>
+            <Timer size={11} /> {d.state === "off_hours" ? "Next send at" : "Next message"}
+          </p>
+        </div>
+        {d.pending > 0 && (
+          <div title={`${d.pending} waiting · ${d.intervalMin}–${d.intervalMax}s gap · ${d.cap}/day · ${fmtHour(d.hoursFrom)}–${fmtHour(d.hoursTo)} IST`}
+            style={{ flex: 1, minWidth: 0, paddingLeft: 16, borderLeft: `1px solid ${C.borderLight}` }}>
+            <p style={{ fontSize: 24, fontWeight: 800, color: C.text, margin: "0 0 4px", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              {d.etaSec == null ? "—" : `~${fmtDur(d.etaSec)}`}
+            </p>
+            <p style={{ fontSize: 11, color: C.textMuted, margin: 0 }}>Queue ETA{d.state === "offline" ? " once connected" : ""}</p>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function AnalyticsTab({ refreshKey }: { refreshKey: number }) {
   const [data, setData]    = useState<Analytics | null>(null);
   const [loading, setLoad] = useState(true);
 
@@ -387,7 +460,7 @@ function AnalyticsTab() {
     fetch("/api/wa-analytics").then(r => r.json()).then(d => { setData(d); setLoad(false); });
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [refreshKey]); // Refresh button sits in the tab bar row
 
   if (loading || !data) {
     return (
@@ -422,11 +495,6 @@ function AnalyticsTab() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
-        <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} onClick={load} disabled={loading}>
-          {loading ? "Loading…" : "Refresh"}
-        </Button>
-      </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px,1fr))", gap: 12 }}>
         {capReached && (
@@ -444,6 +512,7 @@ function AnalyticsTab() {
             <p style={{ fontSize: 11, color: C.textMuted, margin: 0 }}>{k.label}</p>
           </Card>
         ))}
+        <NextSendCard />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
@@ -1188,7 +1257,8 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function WhatsAppPage() {
-  const [tab, setTab]            = useState<Tab>("connect");
+  const [tab, setTab]            = useState<Tab>("analytics");
+  const [refreshKey, setRefreshKey] = useState(0);
   const [wa, setWa]              = useState<WaStatus>({ status: "not_started" });
   const [showConnect, setShow]   = useState(false);
   const [rows, setRows]          = useState<Row[]>([]);
@@ -1217,10 +1287,15 @@ export default function WhatsAppPage() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <TabBar active={tab} onChange={setTab} />
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <TabBar active={tab} onChange={setTab} />
+        {tab === "analytics" && (
+          <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} onClick={() => setRefreshKey(k => k + 1)}>Refresh</Button>
+        )}
+      </div>
 
       {tab === "connect"   && <ConnectTab wa={wa} onConnect={handleConnect} onShowQr={() => setShow(true)} />}
-      {tab === "analytics" && <AnalyticsTab />}
+      {tab === "analytics" && <AnalyticsTab refreshKey={refreshKey} />}
       {tab === "templates" && <TemplatesTab />}
       {tab === "logs"      && <LogsTab rows={rows} loading={logLoading} onRefresh={loadLog} />}
       {tab === "settings"  && <SettingsTab />}

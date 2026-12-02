@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, Fragment } from "react";
-import { Trash2, RefreshCw, CheckCircle, Clock, Users, SlidersHorizontal, Save, X, Plus, Pencil, MessageSquare, Download, Shuffle, PhoneCall, Phone } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, Fragment } from "react";
+import { Trash2, RefreshCw, CheckCircle, Clock, Users, SlidersHorizontal, Save, X, Plus, Pencil, MessageSquare, Download, Shuffle, PhoneCall, Phone, ChevronDown, UserPlus, UserMinus, Check } from "lucide-react";
 import { C, Badge, Button, Search, PageHeader, Table, Thead, Th, Tbody, Td, Tr, Skeleton, Empty, Avatar, Pagination, Card } from "../ui";
 import { useToast } from "../toast";
 import { callCount } from "@/lib/permissions";
@@ -25,9 +25,37 @@ function CallBadge({ n }: { n: number }) {
 }
 const callerLabel = (c: { email: string; name: string | null }) => c.name || c.email.split("@")[0];
 
-const TABLE_MIN = "(min-width: 1180px)";
-const subscribeTable = (cb: () => void) => { const m = window.matchMedia(TABLE_MIN); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
-const useTableLayout = () => useSyncExternalStore(subscribeTable, () => window.matchMedia(TABLE_MIN).matches, () => false);
+const useMedia = (q: string) => useSyncExternalStore(
+  cb => { const m = window.matchMedia(q); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+  () => window.matchMedia(q).matches, () => false);
+
+// Caller assignments sit in a right-hand column from 1280px (stacked above the list below that), like volunteer attendance
+const RSVP_CSS = `
+.rsvp-grid { display: grid; gap: 20px; align-items: start; }
+.rsvp-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.rsvp-side { min-width: 0; }
+@media (min-width: 1280px) {
+  .rsvp-grid.has-side { grid-template-columns: minmax(0, 1fr) 360px; }
+  .rsvp-grid.has-side .rsvp-main { grid-column: 1; grid-row: 1; }
+  .rsvp-side { grid-column: 2; grid-row: 1; position: sticky; top: 16px; }
+}
+.rsvp-btn:focus-visible { outline: 2px solid ${C.gold}; outline-offset: 2px; }
+.rsvp-caller { transition: background .18s ease-out, box-shadow .18s ease-out; }
+.rsvp-caller:hover:not([aria-pressed="true"]) { background: #F7F8FA !important; }
+.rsvp-pick { transition: border-color .15s, background .15s; }
+.rsvp-pick:hover { border-color: ${C.goldBorder} !important; }
+.rsvp-pick.dark:hover { background: rgba(255,255,255,0.14) !important; border-color: rgba(255,255,255,0.35) !important; }
+.rsvp-ghost { transition: border-color .15s, background .15s; }
+.rsvp-ghost:hover:not(:disabled) { border-color: ${C.goldBorder} !important; background: ${C.goldBg} !important; }
+.rsvp-ghost:disabled { opacity: .55; }
+.rsvp-spin { animation: rsvp-spin .9s linear infinite; }
+@keyframes rsvp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rsvp-spin { animation: none; } .rsvp-caller, .rsvp-ghost { transition: none; } }
+`;
+// call-progress bar: not called stays quiet, calls carry the same hues as the list's call badges
+const SEG = ["#D5DBE3", "#3B82F6", "#8B5CF6", "#10B981"];
+const SEG_LABEL = ["Not called", "1 call", "2 calls", "3+ calls"];
+const GOLD_TEXT = "#9A7B45";
 
 function SkeletonRows() {
   return (
@@ -59,6 +87,89 @@ const DEFAULT_FIELDS: FieldConfig[] = [
   { key: "totalAttending", label: "Total Attending",       type: "number", required: true,  visible: true },
 ];
 
+// ── Assign-to-caller picker (replaces the native <select>) ───────────────────
+// Menu is position:fixed so the table's horizontal scroll container can't clip it.
+type PickOpt = { email: string | null; label: string; load?: number };
+function AssigneePicker({ value, options, onPick, placeholder = "Unassigned", dark, ariaLabel }: {
+  value: string | null; options: PickOpt[]; onPick: (email: string | null) => void;
+  placeholder?: string; dark?: boolean; ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 0 });
+  const [hi, setHi] = useState(0);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const cur = options.find(o => o.email === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (!menu.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false); };
+    const shut = () => setOpen(false);
+    document.addEventListener("mousedown", close);
+    window.addEventListener("scroll", shut, true);
+    window.addEventListener("resize", shut);
+    menu.current?.focus();
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("scroll", shut, true); window.removeEventListener("resize", shut); };
+  }, [open]);
+
+  function toggle(ev: React.MouseEvent) {
+    ev.stopPropagation();
+    if (open) { setOpen(false); return; }
+    const r = btn.current!.getBoundingClientRect();
+    const left = Math.min(r.left, window.innerWidth - 248);
+    setPos(window.innerHeight - r.bottom < 300 ? { left, bottom: window.innerHeight - r.top + 6 } : { left, top: r.bottom + 6 });
+    setHi(Math.max(0, options.findIndex(o => o.email === value)));
+    setOpen(true);
+  }
+  function choose(o: PickOpt) { setOpen(false); btn.current?.focus(); if (o.email !== value) onPick(o.email); }
+  function onKey(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi(h => Math.min(options.length - 1, h + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi(h => Math.max(0, h - 1)); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(options[hi]); }
+    else if (e.key === "Escape" || e.key === "Tab") { setOpen(false); btn.current?.focus(); }
+  }
+
+  const label = cur?.email ? cur.label : placeholder;
+  return (
+    <>
+      <button ref={btn} type="button" onClick={toggle} aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel}
+        className={`rsvp-btn rsvp-pick${dark ? " dark" : ""}`}
+        style={{ display: "inline-flex", alignItems: "center", gap: 7, maxWidth: 180, height: 30, padding: "0 8px 0 4px", borderRadius: 99, fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer",
+          border: `1px solid ${dark ? "rgba(255,255,255,0.22)" : cur?.email ? C.border : "transparent"}`,
+          background: dark ? "rgba(255,255,255,0.08)" : cur?.email ? C.surface : "#F1F5F9",
+          color: dark ? "#fff" : cur?.email ? C.text : C.textMuted }}>
+        {cur?.email
+          ? <Avatar name={cur.label} size={22} style={{ fontSize: 9, background: C.goldBg, color: GOLD_TEXT }} />
+          : <span style={{ width: 22, height: 22, borderRadius: 99, border: `1px dashed ${dark ? "rgba(255,255,255,0.4)" : "#CBD5E1"}`, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><UserPlus size={11} /></span>}
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+        <ChevronDown size={13} style={{ flexShrink: 0, opacity: 0.6, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" }} />
+      </button>
+      {open && (
+        <div ref={menu} role="listbox" tabIndex={-1} aria-label={ariaLabel} onKeyDown={onKey} onClick={e => e.stopPropagation()}
+          aria-activedescendant={`pick-${hi}`}
+          style={{ position: "fixed", zIndex: 60, ...pos, width: 240, maxHeight: 280, overflowY: "auto", padding: 6, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, outline: "none",
+            boxShadow: "0 12px 32px -8px rgba(15,23,42,0.22), 0 2px 6px rgba(15,23,42,0.06)" }}>
+          {options.map((o, i) => {
+            const sel = o.email === value;
+            return (
+              <div key={o.email ?? "__none"} id={`pick-${i}`} role="option" aria-selected={sel} onMouseEnter={() => setHi(i)} onClick={() => choose(o)}
+                style={{ display: "flex", alignItems: "center", gap: 9, padding: "7px 8px", borderRadius: 8, cursor: "pointer", fontSize: 13, color: o.email ? C.text : C.textSub,
+                  background: hi === i ? "#F4F6F9" : "transparent" }}>
+                {o.email
+                  ? <Avatar name={o.label} size={24} style={{ fontSize: 9.5 }} />
+                  : <span style={{ width: 24, height: 24, borderRadius: 99, border: "1px dashed #CBD5E1", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: C.textMuted }}><UserMinus size={11} /></span>}
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: sel ? 600 : 500 }}>{o.label}</span>
+                {o.load != null && <span style={{ fontSize: 11, color: C.textMuted, fontVariantNumeric: "tabular-nums" }}>{o.load}</span>}
+                {sel ? <Check size={14} color={GOLD_TEXT} /> : <span style={{ width: 14 }} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function RsvpPage() {
   const { toast } = useToast();
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -71,7 +182,8 @@ export default function RsvpPage() {
   const [toConfirm, setToConfirm] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const PER_PAGE = 20;
-  const desktop = useTableLayout(); // cards below 1180px: phones, tablets, small laptops
+  const wide    = useMedia("(min-width: 1180px)");
+  const xwide   = useMedia("(min-width: 1640px)");
 
   const [showEditor, setShowEditor] = useState(false);
   const [fieldConfig, setFieldConfig] = useState<FieldConfig[]>(DEFAULT_FIELDS); // for table display
@@ -83,6 +195,9 @@ export default function RsvpPage() {
   const canEdit   = hasRsvp("edit");
   const canDelete = hasRsvp("delete");
   const canAssign = hasRsvp("assign");
+  const showSide  = canAssign;
+  // table needs ~1180px of screen; with the caller column beside it, ~1640px. Cards below that.
+  const desktop   = showSide ? xwide : wide;
   const canEditForm = me?.role === "super" || !!me?.permissions.some(p => p.resource === "settings" && p.action === "edit");
   const [scoped, setScoped]         = useState(false);
   const [callFilter, setCallFilter] = useState("all");     // all | 0 | 1 | 2 | 3
@@ -330,14 +445,10 @@ export default function RsvpPage() {
   const toggleSel = (id: number) => setSelected(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const callers = summary?.callers ?? [];
   const selectStyle: React.CSSProperties = { padding: "7px 10px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, color: C.text, background: C.surface };
+  const callerOpts: PickOpt[] = [{ email: null, label: "Unassigned" }, ...callers.map(c => ({ email: c.email, label: callerLabel(c), load: c.total }))];
   const assigneeSelect = (e: Entry) => (
-    <select value={e.assignedTo ?? ""} onClick={ev => ev.stopPropagation()} aria-label={`Assign ${e.name} to caller`}
-      onChange={ev => assign([e.id], ev.target.value || null)}
-      style={{ ...selectStyle, padding: "4px 6px", fontSize: 12, maxWidth: 150, color: e.assignedTo ? C.text : C.textMuted }}>
-      <option value="">Unassigned</option>
-      {callers.map(c => <option key={c.email} value={c.email}>{callerLabel(c)}</option>)}
-      {e.assignee && !callers.some(c => c.email === e.assignedTo) && <option value={e.assignee.email}>{callerLabel(e.assignee)}</option>}
-    </select>
+    <AssigneePicker value={e.assignedTo} ariaLabel={`Assign ${e.name} to caller`} onPick={v => assign([e.id], v)}
+      options={e.assignee && !callers.some(c => c.email === e.assignedTo) ? [...callerOpts, { email: e.assignee.email, label: callerLabel(e.assignee) }] : callerOpts} />
   );
 
   return (
@@ -584,60 +695,114 @@ export default function RsvpPage() {
       })()}
 
 
-      {canAssign && summary && (
-        <Card padding={0}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap" }}>
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: C.text, margin: 0 }}>Caller assignments</p>
-              <p style={{ fontSize: 12, color: C.textSub, margin: "2px 0 0" }}>
-                {callers.length
-                  ? "New RSVPs go to the caller with the fewest. Click a caller to filter the list."
-                  : "No callers yet. Give a user a role that includes \"Caller\" to start auto-assigning."}
-              </p>
+      <style>{RSVP_CSS}</style>
+      <div className={`rsvp-grid${showSide ? " has-side" : ""}`}>
+      {showSide && summary && (() => {
+        const sums = callers.reduce((a, c) => a.map((n, i) => n + c.calls[i]) as typeof a, [0, 0, 0, 0] as [number, number, number, number]);
+        const assigned = sums[0] + sums[1] + sums[2] + sums[3];
+        const called = assigned - sums[0];
+        const pctOf = (n: number, d: number) => d ? Math.round((n / d) * 100) : 0;
+        const bar = (calls: number[], total: number, h: number) => (
+          <span aria-hidden style={{ display: "flex", gap: total ? 2 : 0, height: h, borderRadius: 99, overflow: "hidden", background: "#EEF1F5" }}>
+            {calls.map((n, j) => n > 0 && <span key={j} style={{ flex: `${n} 0 0`, background: SEG[j], borderRadius: 99 }} />)}
+          </span>
+        );
+        const pick = (key: string) => { setCallerFilter(callerFilter === key ? "" : key); setPage(1); };
+        return (
+        <aside className="rsvp-side" aria-label="Caller assignments">
+          <Card padding={0} style={{ overflow: "hidden", boxShadow: "0 1px 2px rgba(15,23,42,0.04), 0 8px 24px -12px rgba(15,23,42,0.10)" }}>
+            <div style={{ padding: "18px 20px 0", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <p style={{ fontSize: 14, fontWeight: 700, color: C.text, margin: 0, letterSpacing: "-0.01em" }}>Caller assignments</p>
+                <p style={{ fontSize: 12, color: C.textSub, margin: "3px 0 0" }}>
+                  {callers.length ? `${callers.length} caller${callers.length === 1 ? "" : "s"} · auto-assigned to the lightest load` : "No callers yet"}
+                </p>
+              </div>
+              <button className="rsvp-btn rsvp-ghost" onClick={runRebalance} disabled={rebalancing || !callers.length} title="Even out not-yet-called RSVPs across callers"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0, height: 30, padding: "0 11px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.surface, fontFamily: "inherit", fontSize: 12, fontWeight: 600, color: C.text, cursor: rebalancing ? "wait" : "pointer" }}>
+                <Shuffle size={13} className={rebalancing ? "rsvp-spin" : undefined} /> {rebalancing ? "Balancing…" : "Rebalance"}
+              </button>
             </div>
-            <Button variant="secondary" size="sm" icon={<Shuffle size={13} />} loading={rebalancing} onClick={runRebalance}
-              title="Even out not-yet-called RSVPs across callers">Rebalance now</Button>
-          </div>
-          {callers.length > 0 && (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 560 }}>
-                <thead>
-                  <tr>{["Caller", "Assigned", ...CALL_STYLE.map(c => c[0])].map((h, i) => (
-                    <th key={h} style={{ padding: "8px 16px", textAlign: i ? "right" : "left", fontSize: 11, fontWeight: 600, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.05em", borderBottom: `1px solid ${C.borderLight}` }}>{h}</th>
-                  ))}</tr>
-                </thead>
-                <tbody>
-                  {[...callers.map(c => ({ key: c.email, label: callerLabel(c), total: c.total, calls: c.calls as number[] | null })),
-                    ...(summary.unassigned ? [{ key: "__none", label: "Unassigned", total: summary.unassigned, calls: null }] : [])].map(row => {
-                    const on = callerFilter === row.key;
+
+            {callers.length === 0 ? (
+              <p style={{ fontSize: 12.5, color: C.textSub, margin: 0, padding: "14px 20px 20px", lineHeight: 1.6 }}>
+                Give a user a role that includes &quot;Caller&quot; and new RSVPs will be shared out automatically.
+              </p>
+            ) : (
+              <>
+                {/* Overall progress */}
+                <div style={{ padding: "16px 20px" }}>
+                  <p style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "0 0 12px", fontVariantNumeric: "tabular-nums" }}>
+                    <span style={{ fontSize: 30, fontWeight: 800, color: C.text, letterSpacing: "-0.02em", lineHeight: 1 }}>{called}</span>
+                    <span style={{ fontSize: 13, fontWeight: 500, color: C.textMuted }}>of {assigned} called</span>
+                    <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700, color: GOLD_TEXT }}>{pctOf(called, assigned)}%</span>
+                  </p>
+                  {bar(sums, assigned, 8)}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 16, rowGap: 6, marginTop: 12 }}>
+                    {CALL_STYLE.map(([label], j) => (
+                      <p key={j} title={label} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textSub, margin: 0, whiteSpace: "nowrap" }}>
+                        <span style={{ width: 7, height: 7, borderRadius: 99, background: SEG[j], flexShrink: 0 }} />{SEG_LABEL[j]}
+                        <span style={{ marginLeft: "auto", fontWeight: 700, color: C.text, fontVariantNumeric: "tabular-nums" }}>{sums[j]}</span>
+                      </p>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Per caller */}
+                <div style={{ borderTop: `1px solid ${C.border}`, padding: 6 }} role="list">
+                  {callers.map(c => {
+                    const key = c.email, on = callerFilter === key, label = callerLabel(c);
+                    const done = c.total - c.calls[0];
                     return (
-                      <tr key={row.key} onClick={() => { setCallerFilter(on ? "" : row.key); setPage(1); }}
-                        style={{ cursor: "pointer", background: on ? C.goldBg : undefined }}>
-                        <td style={{ padding: "8px 16px", fontWeight: 600, color: row.calls ? C.text : C.orange }}>{row.label}</td>
-                        <td style={{ padding: "8px 16px", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{row.total}</td>
-                        {CALL_STYLE.map((_, i) => (
-                          <td key={i} style={{ padding: "8px 16px", textAlign: "right", fontVariantNumeric: "tabular-nums", color: C.textSub }}>{row.calls ? row.calls[i] : "—"}</td>
-                        ))}
-                      </tr>
+                      <button key={key} role="listitem" className="rsvp-btn rsvp-caller" onClick={() => pick(key)} aria-pressed={on}
+                        aria-label={`${label}: ${c.total} assigned, ${c.calls.map((n, j) => `${n} ${CALL_STYLE[j][0].toLowerCase()}`).join(", ")}. ${on ? "Showing only these" : "Show only these"}`}
+                        title={c.calls.map((n, j) => `${CALL_STYLE[j][0]}: ${n}`).join("\n")}
+                        style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "7px 10px", border: "none", borderRadius: 8, background: on ? C.goldBg : "transparent", boxShadow: on ? `inset 0 0 0 1px ${C.goldBorder}` : "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: C.text }}>
+                        <Avatar name={label} size={24} style={{ fontSize: 9.5, ...(on ? { background: C.surface, color: GOLD_TEXT, boxShadow: `0 0 0 1px ${C.goldBorder}` } : {}) }} />
+                        <span style={{ width: 96, flexShrink: 0, fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+                        <span style={{ flex: 1, minWidth: 0 }}>{bar(c.calls, c.total, 5)}</span>
+                        <span style={{ width: 52, flexShrink: 0, textAlign: "right", fontSize: 12, color: C.textMuted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                          <strong style={{ fontSize: 13, color: C.text, fontWeight: 700 }}>{done}</strong>/{c.total}
+                        </span>
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      )}
+
+                  {summary.unassigned > 0 && (
+                    <button className="rsvp-btn rsvp-caller" onClick={() => pick("__none")} aria-pressed={callerFilter === "__none"}
+                      aria-label={`${summary.unassigned} unassigned RSVPs. ${callerFilter === "__none" ? "Showing only these" : "Show only these"}`}
+                      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", marginTop: 4, padding: "7px 10px", border: "none", borderRadius: 8, background: callerFilter === "__none" ? "#FEF3C7" : "#FFFBEB", boxShadow: `inset 0 0 0 1px ${callerFilter === "__none" ? "#F59E0B" : "#FDE68A"}`, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                      <span style={{ width: 24, height: 24, borderRadius: 99, background: C.surface, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "inset 0 0 0 1px #FDE68A" }}>
+                        <Users size={12} color="#B45309" />
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: "#92400E", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        Unassigned <span style={{ fontSize: 11.5, fontWeight: 500, color: "#B45309" }}>· rebalance to share out</span>
+                      </span>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: "#92400E", fontVariantNumeric: "tabular-nums" }}>{summary.unassigned}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "11px 20px", borderTop: `1px solid ${C.border}`, background: "#FAFBFC" }}>
+                  <span style={{ fontSize: 11.5, color: C.textMuted }}>{callerFilter ? "Filtering the list by caller" : "Select a caller to filter the list"}</span>
+                  {callerFilter && (
+                    <button className="rsvp-btn" onClick={() => { setCallerFilter(""); setPage(1); }}
+                      style={{ border: "none", background: "none", padding: "2px 4px", borderRadius: 4, fontFamily: "inherit", fontSize: 12, fontWeight: 600, color: GOLD_TEXT, cursor: "pointer" }}>Show all</button>
+                  )}
+                </div>
+              </>
+            )}
+          </Card>
+        </aside>
+        );
+      })()}
+      <div className="rsvp-main">
 
       {canAssign && selected.size > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", borderRadius: 10, background: C.text, color: "#fff", position: "sticky", top: 8, zIndex: 5 }}>
           <span style={{ fontSize: 13, fontWeight: 600, flex: 1 }}>{selected.size} selected</span>
-          <select defaultValue="" aria-label="Assign selected RSVPs to"
-            onChange={e => { const v = e.target.value; e.target.value = ""; if (v) assign([...selected], v === "__none" ? null : v); }}
-            style={{ ...selectStyle, padding: "6px 8px" }}>
-            <option value="" disabled>Assign selected to…</option>
-            {callers.map(c => <option key={c.email} value={c.email}>{callerLabel(c)}</option>)}
-            <option value="__none">Unassign</option>
-          </select>
+          <AssigneePicker dark value="__bulk" placeholder="Assign selected to…" ariaLabel="Assign selected RSVPs to"
+            options={[...callerOpts.slice(1), { email: null, label: "Unassign" }]} onPick={v => assign([...selected], v)} />
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} style={{ color: "#E2E8F0", borderColor: "rgba(255,255,255,0.25)" }}>Clear</Button>
         </div>
       )}
@@ -744,8 +909,17 @@ export default function RsvpPage() {
                   <CallBadge n={callCount(e.notes)} />
                   {canAssign && assigneeSelect(e)}
                 </div>
+                {wide ? (
+                  // desktop cards (beside the caller column): address, attending and date on one line; phones keep the stacked lines
+                  <p style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12, color: C.textMuted, margin: "0 0 8px", lineHeight: 1.5, minWidth: 0 }}>
+                    <span style={{ color: C.textSub, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[e.village, e.postOffice, e.district, e.pinCode].filter(Boolean).join(", ") || e.address}</span>
+                    {e.totalAttending && <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>· Attending <strong style={{ color: C.text }}>{e.totalAttending}</strong></span>}
+                    <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>· {new Date(e.submittedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+                  </p>
+                ) : (<>
                 <p style={{ fontSize: 12, color: C.textSub, margin: "0 0 6px", lineHeight: 1.5 }}>{[e.village, e.postOffice, e.district, e.pinCode].filter(Boolean).join(", ") || e.address}</p>
                 {e.totalAttending && <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 6px" }}>Attending: <strong>{e.totalAttending}</strong></p>}
+                </>)}
                 {loc && (
                   <a href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`} target="_blank" rel="noopener noreferrer"
                     style={{ display: "flex", alignItems: "flex-start", gap: 5, fontSize: 11, color: C.gold, textDecoration: "none", margin: "0 0 6px", lineHeight: 1.5 }}>
@@ -763,7 +937,7 @@ export default function RsvpPage() {
                     ) : null)}
                   </div>
                 )}
-                <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 10px" }}>Registered {new Date(e.submittedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</p>
+                {wide ? <div style={{ height: 2 }} /> : <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 10px" }}>Registered {new Date(e.submittedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</p>}
                 {confirm && canDelete ? (
                   <div style={{ display: "flex", gap: 8, paddingTop: 10, borderTop: `1px solid ${C.border}` }}>
                     <span style={{ flex: 1, fontSize: 13, color: C.red, alignSelf: "center" }}>Delete this RSVP?</span>
@@ -791,6 +965,8 @@ export default function RsvpPage() {
         </div>
       )}
       <Pagination page={page} total={filtered.length} perPage={PER_PAGE} onChange={p => setPage(p)} />
+      </div>
+      </div>
     </div>
   );
 }

@@ -29,7 +29,14 @@ async function loadConfig() {
   } catch { return { ...CFG_DEFAULTS }; }
 }
 
-function msgDelay(min, max) { return sleep(min * 1000 + Math.random() * (max - min) * 1000); }
+// When the current gap between messages ends; the admin Analytics tab counts down to it (/api/wa-next).
+// ponytail: RSVP and queue senders share this, so with both busy it shows whichever started its gap last.
+let nextSendAt = 0;
+function msgDelay(min, max) {
+  const ms = min * 1000 + Math.random() * (max - min) * 1000;
+  nextSendAt = Date.now() + ms;
+  return sleep(ms);
+}
 
 function isBusinessHours(from, to) {
   const h = (new Date().getUTCHours() + 5.5) % 24; // IST hour
@@ -262,7 +269,7 @@ async function logout() {
 }
 
 // Export for use as a module (combined server mode)
-module.exports = { start, logout, client };
+module.exports = { start, logout, client, nextSendAt: () => nextSendAt };
 
 // Auto-start only when run directly: node whatsapp-bot.js
 if (require.main === module) {
