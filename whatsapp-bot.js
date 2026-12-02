@@ -203,14 +203,20 @@ client.on("ready", () => {
   if (pollTimer) return; // "ready" can fire again after a reconnect: keep one poller
   pollTimer = setInterval(() => {
     // heartbeat: the admin page treats a status row older than 30s as "Not running"
-    if (statusRowId) prisma.waStatus.update({ where: { id: statusRowId }, data: { status: "connected" } }).catch(() => {});
+    // only while really linked — after the phone unlinks, "disconnected" doesn't always fire
+    client.getState().then(st => {
+      if (st === "CONNECTED" && statusRowId) return prisma.waStatus.update({ where: { id: statusRowId }, data: { status: "connected" } });
+      console.log("[wa-bot] heartbeat state:", st);
+    }).catch(() => {});
     sendRsvpAuto(client).catch(e => console.error("[wa-bot]", e.message));
     sendQueue(client).catch(e => console.error("[wa-bot]", e.message));
   }, 10_000);
 });
 
+let loggingOut = false;
 client.on("disconnected", async reason => {
   console.log("[wa-bot] disconnected:", reason);
+  if (loggingOut) return; // admin-panel logout handles its own cleanup
   await setStatus("disconnected").catch(() => {});
   if (reason === "LOGOUT") {
     require("fs").rmSync("/var/wwebjs_auth_utsav", { recursive: true, force: true });
@@ -241,8 +247,22 @@ async function start() {
   });
 }
 
+// Admin-panel logout: unlink the device, wipe the saved session, go idle so Connect shows a fresh QR.
+async function logout() {
+  loggingOut = true;
+  clearInterval(pollTimer); pollTimer = null;
+  try { await client.logout(); } catch (e) { console.log("[wa-bot] logout:", e.message); }
+  try { await client.destroy(); } catch {}
+  require("fs").rmSync("/var/wwebjs_auth_utsav", { recursive: true, force: true });
+  lastQr = null;
+  botStarted = false;
+  loggingOut = false;
+  await setStatus("logged_out");
+  console.log("[wa-bot] logged out, session cleared");
+}
+
 // Export for use as a module (combined server mode)
-module.exports = { start, client };
+module.exports = { start, logout, client };
 
 // Auto-start only when run directly: node whatsapp-bot.js
 if (require.main === module) {

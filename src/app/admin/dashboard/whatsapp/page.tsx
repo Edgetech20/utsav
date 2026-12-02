@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause } from "lucide-react";
+import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause, LogOut } from "lucide-react";
 import { C, Button, Badge, Card, Spinner, Table, Thead, Th, Tbody, Td, Tr, Skeleton, Empty, Pagination, useDesktop } from "../ui";
 import { useToast } from "../toast";
 
@@ -157,83 +157,130 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
 }
 
 // ── Connect tab ───────────────────────────────────────────────────────────────
+const CONNECT_STEPS = [
+  "Click Connect to start the bot",
+  "Open WhatsApp on your phone",
+  "Go to Settings → Linked Devices → Link a Device",
+  "Scan the QR code that appears",
+  "Bot connects automatically and starts sending",
+];
+
+function LogoutModal({ busy, onCancel, onConfirm }: { busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onCancel(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [busy, onCancel]);
+  return (
+    <div onClick={busy ? undefined : onCancel} style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.5)", padding: 16 }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="wa-logout-title" style={{ width: "100%", maxWidth: 420 }}>
+        <Card padding={0} style={{ boxShadow: "0 24px 64px rgba(0,0,0,0.22)" }}>
+          <div style={{ display: "flex", gap: 14, padding: "22px 22px 18px" }}>
+            <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#FFF5F5", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <LogOut size={18} color={C.red} />
+            </div>
+            <div>
+              <p id="wa-logout-title" style={{ fontSize: 15, fontWeight: 700, color: C.text, margin: 0 }}>Log out WhatsApp?</p>
+              <p style={{ fontSize: 13, color: C.textSub, margin: "6px 0 0", lineHeight: 1.6 }}>
+                This unlinks the device and deletes the saved session. Messages stop sending until you connect again by scanning a new QR code.
+              </p>
+            </div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 22px", borderTop: `1px solid ${C.border}` }}>
+            <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>
+            <Button variant="danger" size="sm" icon={<LogOut size={13} />} loading={busy} onClick={onConfirm} autoFocus>Log out &amp; clear</Button>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
 function ConnectTab({ wa, onConnect, onShowQr }: { wa: WaStatus; onConnect: () => void; onShowQr: () => void }) {
+  const { toast } = useToast();
+  const desktop = useDesktop();
+  const [askLogout, setAskLogout]   = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  async function logout() {
+    setLoggingOut(true);
+    const r = await fetch("/api/wa-logout", { method: "POST" }).catch(() => null);
+    const err = r && !r.ok ? (await r.json().catch(() => null))?.error : null;
+    setLoggingOut(false);
+    setAskLogout(false);
+    toast(r?.ok ? "Logged out. Click Connect to link again." : err || "Logout failed. Try again.", r?.ok ? "success" : "error");
+  }
   const isStale     = wa.updatedAt ? (Date.now() - new Date(wa.updatedAt).getTime()) > 30000 : false;
   const isConnected = (wa.status === "connected" || wa.status === "authenticated") && !isStale;
   const isQr        = qrLive(wa);
   const isStarting  = wa.status === "starting";
   const needsStart  = !isConnected && !isQr && !isStarting;
+  const canLogout   = wa.status !== "logged_out" && wa.status !== "not_started";
 
-  const statusLabel   = isConnected ? "Connected" : isQr ? "Waiting for scan" : isStarting ? "Starting…" : "Not running";
-  const statusColor   = isConnected ? C.green : isQr || isStarting ? C.orange : C.red;
+  const statusLabel = isConnected ? "Connected" : isQr ? "Waiting for scan" : isStarting ? "Starting…" : wa.status === "logged_out" ? "Logged out" : "Not running";
+  const statusColor = isConnected ? C.green : isQr || isStarting ? C.orange : C.red;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 480 }}>
-      <Card padding={0}>
-        <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <p style={{ fontSize: 13, fontWeight: 700, color: C.text, margin: 0 }}>Bot Status</p>
-          {wa.updatedAt && (
-            <span style={{ fontSize: 11, color: C.textMuted }}>
-              Updated {new Date(wa.updatedAt).toLocaleTimeString("en-IN")}
-            </span>
-          )}
-        </div>
-        <div style={{ padding: "24px 20px", display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{
-            width: 48, height: 48, borderRadius: "50%", flexShrink: 0,
-            background: isConnected ? "rgba(16,185,129,0.1)" : isQr || isStarting ? C.orangeBg : "#FFF5F5",
-            display: "flex", alignItems: "center", justifyContent: "center",
-          }}>
-            {isStarting ? <Spinner size={20} color={C.orange} /> : <Wifi size={20} color={statusColor} />}
+    <div style={{ display: "grid", gridTemplateColumns: desktop ? "minmax(0, 5fr) minmax(0, 7fr)" : "1fr", gap: 16, alignItems: "start" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <Card padding={0}>
+          <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <p style={{ fontSize: 13, fontWeight: 700, color: C.text, margin: 0 }}>Bot status</p>
+            {wa.updatedAt && (
+              <span style={{ fontSize: 11, color: C.textMuted }}>Updated {new Date(wa.updatedAt).toLocaleTimeString("en-IN")}</span>
+            )}
           </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-              <div style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor, flexShrink: 0,
-                boxShadow: isConnected ? "0 0 0 3px rgba(16,185,129,0.2)" : "none" }} />
-              <p style={{ fontSize: 14, fontWeight: 700, color: C.text, margin: 0 }}>{statusLabel}</p>
-              {isStale && wa.status === "connected" && (
-                <span style={{ fontSize: 11, color: C.orange }}>— may have stopped</span>
+          <div style={{ padding: "24px 20px", display: "flex", alignItems: "center", gap: 16 }}>
+            <div style={{
+              width: 52, height: 52, borderRadius: "50%", flexShrink: 0,
+              background: isConnected ? "rgba(16,185,129,0.1)" : isQr || isStarting ? C.orangeBg : "#FFF5F5",
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              {isStarting ? <Spinner size={22} color={C.orange} /> : <Wifi size={22} color={statusColor} />}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor, flexShrink: 0,
+                  boxShadow: isConnected ? "0 0 0 3px rgba(16,185,129,0.2)" : "none" }} />
+                <p style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: 0 }}>{statusLabel}</p>
+                {isStale && wa.status === "connected" && <span style={{ fontSize: 11, color: C.orange }}>may have stopped</span>}
+              </div>
+              <p style={{ fontSize: 12, color: C.textSub, margin: 0 }}>
+                {isConnected ? "Bot is running and sending messages" :
+                 isQr        ? "Waiting for QR scan from your phone" :
+                 isStarting  ? "Initialising, QR will appear shortly" :
+                               "Connect the bot to send WhatsApp messages"}
+              </p>
+            </div>
+          </div>
+          {(needsStart || isQr || isStarting || canLogout) && (
+            <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.border}`, display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {needsStart && <Button size="sm" icon={<Wifi size={13} />} onClick={onConnect}>Connect</Button>}
+              {(isQr || isStarting) && <Button variant="secondary" size="sm" icon={<QrCode size={13} />} onClick={onShowQr}>Show QR</Button>}
+              {canLogout && (
+                <Button variant="ghost" size="sm" icon={<LogOut size={13} />} onClick={() => setAskLogout(true)} style={{ marginLeft: "auto", color: C.red }}>
+                  Log out &amp; clear session
+                </Button>
               )}
             </div>
-            <p style={{ fontSize: 12, color: C.textSub, margin: 0 }}>
-              {isConnected ? "Bot is running and sending messages" :
-               isQr        ? "Waiting for QR scan from your phone" :
-               isStarting  ? "Initialising — QR will appear shortly" :
-                             "Start the bot to send WhatsApp messages"}
-            </p>
-          </div>
-        </div>
-        {(needsStart || isQr || isStarting) && (
-          <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.border}`, display: "flex", gap: 8 }}>
-            {needsStart && (
-              <Button size="sm" icon={<Wifi size={13} />} onClick={onConnect}>Connect</Button>
-            )}
-            {(isQr || isStarting) && (
-              <Button variant="secondary" size="sm" icon={<QrCode size={13} />} onClick={onShowQr}>Show QR</Button>
-            )}
-          </div>
-        )}
-      </Card>
+          )}
+        </Card>
+
+        <Card padding="16px 20px">
+          <p style={{ fontSize: 13, fontWeight: 700, color: C.text, margin: "0 0 12px" }}>How to connect</p>
+          {CONNECT_STEPS.map((step, i) => (
+            <div key={i} style={{ display: "flex", gap: 10, marginBottom: i < CONNECT_STEPS.length - 1 ? 8 : 0, alignItems: "flex-start" }}>
+              <div style={{ width: 20, height: 20, borderRadius: "50%", background: C.goldBg, border: `1px solid ${C.goldBorder}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
+                <span style={{ fontSize: 10, fontWeight: 700, color: C.gold }}>{i + 1}</span>
+              </div>
+              <p style={{ fontSize: 13, color: C.textSub, margin: 0, lineHeight: 1.5 }}>{step}</p>
+            </div>
+          ))}
+        </Card>
+      </div>
 
       <SendingControls />
 
-      <Card padding="16px 20px">
-        <p style={{ fontSize: 13, fontWeight: 700, color: C.text, margin: "0 0 12px" }}>How to connect</p>
-        {[
-          "Click Connect above to start the bot",
-          "Open WhatsApp on your phone",
-          "Go to Settings → Linked Devices → Link a Device",
-          "Scan the QR code that appears",
-          "Bot connects automatically and starts sending",
-        ].map((step, i) => (
-          <div key={i} style={{ display: "flex", gap: 10, marginBottom: 8, alignItems: "flex-start" }}>
-            <div style={{ width: 20, height: 20, borderRadius: "50%", background: C.goldBg, border: `1px solid ${C.goldBorder}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
-              <span style={{ fontSize: 10, fontWeight: 700, color: C.gold }}>{i + 1}</span>
-            </div>
-            <p style={{ fontSize: 13, color: C.textSub, margin: 0, lineHeight: 1.5 }}>{step}</p>
-          </div>
-        ))}
-      </Card>
+      {askLogout && <LogoutModal busy={loggingOut} onCancel={() => setAskLogout(false)} onConfirm={logout} />}
     </div>
   );
 }
