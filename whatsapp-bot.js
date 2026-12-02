@@ -193,13 +193,17 @@ client.on("qr", async qr => {
 
 client.on("authenticated", () => setStatus("authenticated").catch(console.error));
 
+let pollTimer = null;
 client.on("ready", () => {
   setStatus("connected").catch(console.error);
   console.log("[wa-bot] ready — polling every 10s");
   seedDaySends().catch(e => console.error("[wa-bot] seedDaySends:", e.message));
   sendRsvpAuto(client).catch(e => console.error("[wa-bot]", e.message));
   sendQueue(client).catch(e => console.error("[wa-bot]", e.message));
-  setInterval(() => {
+  if (pollTimer) return; // "ready" can fire again after a reconnect: keep one poller
+  pollTimer = setInterval(() => {
+    // heartbeat: the admin page treats a status row older than 30s as "Not running"
+    if (statusRowId) prisma.waStatus.update({ where: { id: statusRowId }, data: { status: "connected" } }).catch(() => {});
     sendRsvpAuto(client).catch(e => console.error("[wa-bot]", e.message));
     sendQueue(client).catch(e => console.error("[wa-bot]", e.message));
   }, 10_000);
