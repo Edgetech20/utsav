@@ -22,7 +22,13 @@ const STATUS_CFG = {
 
 const TYPE_LABEL: Record<string, { label: string; variant: "blue" | "green" | "orange" | "purple" }> = {
   rsvp_auto: { label: "RSVP Auto", variant: "blue"   },
-  broadcast:  { label: "Broadcast", variant: "purple" },
+  broadcast:     { label: "Broadcast",     variant: "purple" },
+  volunteer:     { label: "Volunteer",     variant: "green"  },
+  accommodation: { label: "Accommodation", variant: "orange" },
+  parking:       { label: "Parking",       variant: "orange" },
+  surveillance:  { label: "Surveillance",  variant: "purple" },
+  form:          { label: "Form",          variant: "blue"   },
+  general:       { label: "General",       variant: "blue"   },
 };
 
 const TPL_META: Record<string, { label: string; icon: React.ReactNode; desc: string }> = {
@@ -652,7 +658,7 @@ function AnalyticsTab({ refreshKey }: { refreshKey: number }) {
           </div>
           <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 16 }}>
             {Object.entries(byType).map(([type, counts]) => {
-              const cfg   = TYPE_CFG[type] ?? { label: type, color: C.textSub };
+              const cfg   = TYPE_CFG[type] ?? { label: TYPE_LABEL[type]?.label ?? type, color: C.textSub };
               const total = counts.sent + counts.failed;
               const pct   = totals.sent > 0 ? Math.round((counts.sent / totals.sent) * 100) : 0;
               const rate  = total > 0 ? Math.round((counts.sent / total) * 100) : 100;

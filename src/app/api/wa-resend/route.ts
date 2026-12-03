@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, queued: "rsvp" });
   }
 
-  if (type === "broadcast") {
+  if (type !== "rsvp_auto") { // any waQueue source (broadcast, volunteer, parking, …)
     const updated = await db.waQueue.updateMany({
       where: { whatsapp, status: "failed" },
       data:  { status: "pending", error: null, sentAt: null },

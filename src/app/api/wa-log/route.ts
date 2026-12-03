@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   const pending = queue.map(q => ({
-    id: q.id, type: "broadcast", name: q.recipientName, whatsapp: q.whatsapp,
+    id: q.id, type: q.source || "broadcast", name: q.recipientName, whatsapp: q.whatsapp,
     status: "pending" as const, error: null, sentAt: q.createdAt.toISOString(),
   }));
 

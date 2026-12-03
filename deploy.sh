@@ -46,6 +46,10 @@ node node_modules/prisma/build/index.js db push --accept-data-loss
 echo "==> Running roles migration (one-time)..."
 npx --no-install jiti scripts/migrate-roles.ts
 
+# WhatsApp log: old queue messages were all typed "broadcast" — relabel by sending module (safe to re-run)
+echo "==> Relabelling old WhatsApp log types..."
+npx --no-install jiti scripts/fix-wa-log-types.ts
+
 # ── People counter (Python, started by the server itself) ──
 # ponytail: CPU-only torch keeps it ~1 GB; drop the index-url line on a GPU server
 if [ ! -x ".venv-surv/bin/python" ]; then

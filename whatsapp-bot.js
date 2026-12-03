@@ -152,7 +152,7 @@ async function sendQueue(client) {
       try {
         await sendWithTyping(client, id, row.message);
         await prisma.waQueue.update({ where: { id: row.id }, data: { status: "sent", sentAt: new Date() } });
-        await prisma.waLog.create({ data: { type: "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "sent" } });
+        await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "sent" } });
         console.log("[wa-bot] broadcast sent →", row.whatsapp);
       } catch (e) {
         if (e.message?.includes("detached Frame")) {
@@ -160,7 +160,7 @@ async function sendQueue(client) {
           continue;
         }
         await prisma.waQueue.update({ where: { id: row.id }, data: { status: "failed", error: e.message } });
-        await prisma.waLog.create({ data: { type: "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "failed", error: e.message } });
+        await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "failed", error: e.message } });
         console.error("[wa-bot] broadcast failed →", row.whatsapp, e.message);
       }
       await msgDelay(cfg.wa_interval_min, cfg.wa_interval_max);
