@@ -30,7 +30,6 @@ async function loadConfig() {
 }
 
 // When the current gap between messages ends; the admin Analytics tab counts down to it (/api/wa-next).
-// ponytail: RSVP and queue senders share this, so with both busy it shows whichever started its gap last.
 let nextSendAt = 0;
 function msgDelay(min, max) {
   const ms = min * 1000 + Math.random() * (max - min) * 1000;
@@ -89,84 +88,85 @@ async function setStatus(status, qr = null) {
 }
 
 // ── RSVP auto-messages ────────────────────────────────────────────────────────
-let rsvpSending = false;
-
 async function sendRsvpAuto(client) {
-  if (rsvpSending) return; // prevent overlap while waiting between msgs
-  rsvpSending = true;
-  try {
-    const cfg = await loadConfig();
-    if (!isBusinessHours(cfg.wa_hours_from, cfg.wa_hours_to)) return;
+  const cfg = await loadConfig();
+  if (!isBusinessHours(cfg.wa_hours_from, cfg.wa_hours_to)) return;
 
-    const tpl = await prisma.waTemplate.findUnique({ where: { key: "rsvp_auto" } });
-    if (!tpl?.enabled) return;
+  const tpl = await prisma.waTemplate.findUnique({ where: { key: "rsvp_auto" } });
+  if (!tpl?.enabled) return;
 
-    const rows = await prisma.rsvp.findMany({ where: { waSent: false }, orderBy: { submittedAt: "desc" }, take: 1 });
-    for (const row of rows) {
-      if (!checkCap(cfg.wa_daily_cap)) { console.log("[wa-bot] daily cap reached"); break; }
-      const msg = tpl.body.replace(/\{name\}/gi, row.name.trim().split(" ")[0]);
-      const id = chatId(row.whatsapp);
-      try {
-        await sendWithTyping(client, id, msg);
-        await prisma.rsvp.update({ where: { id: row.id }, data: { waSent: true } });
-        await prisma.waLog.create({ data: { type: "rsvp_auto", name: row.name, whatsapp: row.whatsapp, status: "sent" } });
-        console.log("[wa-bot] rsvp_auto sent →", row.whatsapp);
-      } catch (e) {
-        if (e.message?.includes("detached Frame")) {
-          console.warn("[wa-bot] rsvp_auto detached frame, will retry →", row.whatsapp);
-          continue;
-        }
-        await prisma.waLog.create({ data: { type: "rsvp_auto", name: row.name, whatsapp: row.whatsapp, status: "failed", error: e.message } });
-        console.error("[wa-bot] rsvp_auto failed →", row.whatsapp, e.message);
-        // Mark done so we don't retry forever; log table has the failure reason
-        await prisma.rsvp.update({ where: { id: row.id }, data: { waSent: true } }).catch(() => {});
+  const rows = await prisma.rsvp.findMany({ where: { waSent: false }, orderBy: { submittedAt: "desc" }, take: 1 });
+  for (const row of rows) {
+    if (!checkCap(cfg.wa_daily_cap)) { console.log("[wa-bot] daily cap reached"); break; }
+    const msg = tpl.body.replace(/\{name\}/gi, row.name.trim().split(" ")[0]);
+    const id = chatId(row.whatsapp);
+    try {
+      await sendWithTyping(client, id, msg);
+      await prisma.rsvp.update({ where: { id: row.id }, data: { waSent: true } });
+      await prisma.waLog.create({ data: { type: "rsvp_auto", name: row.name, whatsapp: row.whatsapp, status: "sent" } });
+      console.log("[wa-bot] rsvp_auto sent →", row.whatsapp);
+    } catch (e) {
+      if (e.message?.includes("detached Frame")) {
+        console.warn("[wa-bot] rsvp_auto detached frame, will retry →", row.whatsapp);
+        continue;
       }
-      await msgDelay(cfg.wa_interval_min, cfg.wa_interval_max);
+      await prisma.waLog.create({ data: { type: "rsvp_auto", name: row.name, whatsapp: row.whatsapp, status: "failed", error: e.message } });
+      console.error("[wa-bot] rsvp_auto failed →", row.whatsapp, e.message);
+      // Mark done so we don't retry forever; log table has the failure reason
+      await prisma.rsvp.update({ where: { id: row.id }, data: { waSent: true } }).catch(() => {});
     }
-  } finally {
-    rsvpSending = false;
+    await msgDelay(cfg.wa_interval_min, cfg.wa_interval_max);
   }
 }
 
 // ── Broadcast queue ───────────────────────────────────────────────────────────
-let queueSending = false; // mirrors rsvpSending — prevents interval overlap
-
 async function sendQueue(client) {
-  if (queueSending) return;
-  queueSending = true;
-  try {
-    const cfg = await loadConfig();
-    if (!isBusinessHours(cfg.wa_hours_from, cfg.wa_hours_to)) return;
+  const cfg = await loadConfig();
+  if (!isBusinessHours(cfg.wa_hours_from, cfg.wa_hours_to)) return;
 
-    // Message types an admin stopped on the WhatsApp page stay pending and send after they press Start
-    let paused = [];
-    try { paused = JSON.parse((await prisma.setting.findUnique({ where: { key: "wa_paused" } }))?.value || "[]"); } catch {}
-    const rows = await prisma.waQueue.findMany({
-      where: { status: "pending", ...(paused.length && { source: { notIn: paused } }) },
-      orderBy: { createdAt: "asc" },
-      take: 1,
-    });
-    for (const row of rows) {
-      if (!checkCap(cfg.wa_daily_cap)) { console.log("[wa-bot] daily cap reached"); break; }
-      const id = chatId(row.whatsapp);
-      try {
-        await sendWithTyping(client, id, row.message);
-        await prisma.waQueue.update({ where: { id: row.id }, data: { status: "sent", sentAt: new Date() } });
-        await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "sent" } });
-        console.log("[wa-bot] broadcast sent →", row.whatsapp);
-      } catch (e) {
-        if (e.message?.includes("detached Frame")) {
-          console.warn("[wa-bot] broadcast detached frame, will retry →", row.whatsapp);
-          continue;
-        }
-        await prisma.waQueue.update({ where: { id: row.id }, data: { status: "failed", error: e.message } });
-        await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "failed", error: e.message } });
-        console.error("[wa-bot] broadcast failed →", row.whatsapp, e.message);
+  // Message types an admin stopped on the WhatsApp page stay pending and send after they press Start
+  // ...except ones an admin picked with "Send now" in Logs (wa_send_now ids)
+  const st = Object.fromEntries((await prisma.setting.findMany({ where: { key: { in: ["wa_paused", "wa_send_now"] } } })).map(r => [r.key, r.value]));
+  let paused = [], sendNow = [];
+  try { paused = JSON.parse(st.wa_paused || "[]"); } catch {}
+  try { sendNow = JSON.parse(st.wa_send_now || "[]"); } catch {}
+  const rows = await prisma.waQueue.findMany({
+    where: { status: "pending", ...(paused.length && { OR: [{ source: { notIn: paused } }, { id: { in: sendNow } }] }) },
+    orderBy: { createdAt: "asc" },
+    take: 1,
+  });
+  for (const row of rows) {
+    if (!checkCap(cfg.wa_daily_cap)) { console.log("[wa-bot] daily cap reached"); break; }
+    const id = chatId(row.whatsapp);
+    try {
+      await sendWithTyping(client, id, row.message);
+      await prisma.waQueue.update({ where: { id: row.id }, data: { status: "sent", sentAt: new Date() } });
+      await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "sent" } });
+      console.log("[wa-bot] broadcast sent →", row.whatsapp);
+    } catch (e) {
+      if (e.message?.includes("detached Frame")) {
+        console.warn("[wa-bot] broadcast detached frame, will retry →", row.whatsapp);
+        continue;
       }
-      await msgDelay(cfg.wa_interval_min, cfg.wa_interval_max);
+      await prisma.waQueue.update({ where: { id: row.id }, data: { status: "failed", error: e.message } });
+      await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "failed", error: e.message } });
+      console.error("[wa-bot] broadcast failed →", row.whatsapp, e.message);
     }
+    await msgDelay(cfg.wa_interval_min, cfg.wa_interval_max);
+  }
+}
+
+// One sender at a time, so every message type shares the same interval / hours / cap from WhatsApp settings.
+// RSVP and queue each send at most one per tick, so they alternate instead of starving each other.
+let sending = false;
+async function sendTick(client) {
+  if (sending) return;
+  sending = true;
+  try {
+    await sendRsvpAuto(client).catch(e => console.error("[wa-bot]", e.message));
+    await sendQueue(client).catch(e => console.error("[wa-bot]", e.message));
   } finally {
-    queueSending = false;
+    sending = false;
   }
 }
 
@@ -205,8 +205,7 @@ client.on("ready", () => {
   setStatus("connected").catch(console.error);
   console.log("[wa-bot] ready — polling every 10s");
   seedDaySends().catch(e => console.error("[wa-bot] seedDaySends:", e.message));
-  sendRsvpAuto(client).catch(e => console.error("[wa-bot]", e.message));
-  sendQueue(client).catch(e => console.error("[wa-bot]", e.message));
+  sendTick(client);
   if (pollTimer) return; // "ready" can fire again after a reconnect: keep one poller
   pollTimer = setInterval(() => {
     // heartbeat: the admin page treats a status row older than 30s as "Not running"
@@ -215,8 +214,7 @@ client.on("ready", () => {
       if (st === "CONNECTED" && statusRowId) return prisma.waStatus.update({ where: { id: statusRowId }, data: { status: "connected" } });
       console.log("[wa-bot] heartbeat state:", st);
     }).catch(() => {});
-    sendRsvpAuto(client).catch(e => console.error("[wa-bot]", e.message));
-    sendQueue(client).catch(e => console.error("[wa-bot]", e.message));
+    sendTick(client);
   }, 10_000);
 });
 

@@ -40,3 +40,21 @@ export async function PUT(req: NextRequest) {
   await logChange(user.email, "update", `setting:${KEY}`, { source, paused: !!stop }, getIp(req));
   return NextResponse.json({ paused: [...cur] });
 }
+
+/** { id } — send one pending message even though its type is stopped. Still waits for the gap, cap and hours.
+ *  The bot reads the "wa_send_now" id list; ids no longer pending are pruned on each write. */
+export async function POST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
+  if (!can(user, "whatsapp", "edit")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const id = Number((await req.json()).id);
+  const row = await db.setting.findUnique({ where: { key: "wa_send_now" } });
+  let ids: number[] = [];
+  try { const v = JSON.parse(row?.value ?? "[]"); if (Array.isArray(v)) ids = v; } catch {}
+  const still = await db.waQueue.findMany({ where: { id: { in: [...ids, id] }, status: "pending" }, select: { id: true, whatsapp: true } });
+  if (!still.some(r => r.id === id)) return NextResponse.json({ error: "Message is no longer pending" }, { status: 404 });
+  const value = JSON.stringify(still.map(r => r.id));
+  await db.setting.upsert({ where: { key: "wa_send_now" }, update: { value }, create: { key: "wa_send_now", value } });
+  await logChange(user.email, "update", "setting:wa_send_now", { id }, getIp(req));
+  return NextResponse.json({ ok: true });
+}

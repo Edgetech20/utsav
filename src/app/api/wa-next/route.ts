@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
 
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0); // same reset as the bot's daily cap
   const [rows, wa, tpl, todaySent] = await Promise.all([
-    db.setting.findMany({ where: { key: { in: [...Object.keys(DEF), "wa_paused"] } } }),
+    db.setting.findMany({ where: { key: { in: [...Object.keys(DEF), "wa_paused", "wa_send_now"] } } }),
     db.waStatus.findFirst({ orderBy: { updatedAt: "desc" } }),
     db.waTemplate.findUnique({ where: { key: "rsvp_auto" } }),
     db.waLog.count({ where: { status: "sent", sentAt: { gte: dayStart } } }),
@@ -40,9 +40,11 @@ export async function GET(req: NextRequest) {
   const cfg = Object.fromEntries(Object.entries(DEF).map(([k, d]) => [k, parseFloat(map[k]) || d])) as typeof DEF;
   let paused: string[] = [];
   try { paused = JSON.parse(map.wa_paused || "[]"); } catch {}
+  let sendNow: number[] = [];
+  try { sendNow = JSON.parse(map.wa_send_now || "[]"); } catch {}
 
   const [queue, rsvp] = await Promise.all([
-    db.waQueue.count({ where: { status: "pending", ...(paused.length && { source: { notIn: paused } }) } }),
+    db.waQueue.count({ where: { status: "pending", ...(paused.length && { OR: [{ source: { notIn: paused } }, { id: { in: sendNow } }] }) } }),
     tpl?.enabled ? db.rsvp.count({ where: { waSent: false } }) : 0,
   ]);
   const pending = queue + rsvp;

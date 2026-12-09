@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause, LogOut, Timer } from "lucide-react";
+import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause, LogOut, Timer, Crown } from "lucide-react";
 import { C, Button, Badge, Card, Spinner, Table, Thead, Th, Tbody, Td, Tr, Skeleton, Empty, Pagination, useDesktop } from "../ui";
 import { useToast } from "../toast";
 
 type WaStatus  = { status: string; qr?: string; updatedAt?: string };
 /** The bot rewrites the QR every ~20s while it waits; an older one is from a bot that has stopped and can't be scanned. */
 const qrLive = (wa: WaStatus) => wa.status === "qr" && !!wa.qr && !!wa.updatedAt && Date.now() - new Date(wa.updatedAt).getTime() < 90_000;
-type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null };
+type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null; leader?: boolean; held?: boolean; sendNow?: boolean };
 type Template  = { id: number; key: string; name: string; body: string; enabled: boolean };
 type Recipient = { name: string; mobile: string };
 type Tab       = "connect" | "analytics" | "templates" | "logs" | "settings";
@@ -1176,6 +1176,7 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
   const { toast }             = useToast();
   const [page, setPage]       = useState(1);
   const [resending, setRes]   = useState<number | null>(null);
+  const [sendingNow, setSN]   = useState<number | null>(null);
   const PER_PAGE = 25;
 
   async function resend(r: Row) {
@@ -1195,6 +1196,18 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
       }
     } finally {
       setRes(null);
+    }
+  }
+
+  // Its type is stopped: let just this one through (still waits for the gap, daily cap and sending hours)
+  async function sendNow(r: Row) {
+    setSN(r.id);
+    try {
+      const res = await fetch("/api/wa-pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id }) });
+      if (res.ok) { toast(`Will send next → ${r.name}`, "success"); onRefresh(); }
+      else toast((await res.json().catch(() => ({}))).error ?? "Could not send", "error");
+    } finally {
+      setSN(null);
     }
   }
 
@@ -1233,7 +1246,10 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
               <Tr key={i}>
                 <Td><Badge variant={variant} icon={<Icon size={10} />}>{label}</Badge></Td>
                 <Td><Badge variant={typeMeta.variant}>{typeMeta.label}</Badge></Td>
-                <Td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{r.name}</Td>
+                <Td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+                  {r.name}
+                  {r.leader && <Crown size={12} color={C.gold} aria-label="Team leader" style={{ marginLeft: 5, verticalAlign: -1 }}><title>Team leader</title></Crown>}
+                </Td>
                 <Td>
                   <span style={{ fontFamily: "monospace", fontSize: 12, color: C.textSub }}>{r.whatsapp}</span>
                   {r.error && <p style={{ fontSize: 11, color: C.red, margin: "2px 0 0" }}>{r.error}</p>}
@@ -1249,6 +1265,10 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
                     >
                       Resend
                     </Button>
+                  )}
+                  {r.status === "pending" && r.held && (r.sendNow
+                    ? <span style={{ fontSize: 11, color: C.textMuted, whiteSpace: "nowrap" }}>Sending next</span>
+                    : <Button variant="secondary" size="sm" icon={<Send size={11} />} loading={sendingNow === r.id} onClick={() => sendNow(r)}>Send now</Button>
                   )}
                 </Td>
               </Tr>
