@@ -1248,7 +1248,7 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
                 <Td><Badge variant={typeMeta.variant}>{typeMeta.label}</Badge></Td>
                 <Td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
                   {r.name}
-                  {r.leader && <Crown size={12} color={C.gold} aria-label="Team leader" style={{ marginLeft: 5, verticalAlign: -1 }}><title>Team leader</title></Crown>}
+                  {r.leader && <Badge variant="gold" icon={<Crown size={10} />} style={{ marginLeft: 6 }}>Leader</Badge>}
                 </Td>
                 <Td>
                   <span style={{ fontFamily: "monospace", fontSize: 12, color: C.textSub }}>{r.whatsapp}</span>
