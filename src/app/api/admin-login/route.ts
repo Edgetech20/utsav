@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 import { getIp } from "@/lib/auth";
 import { logChange } from "@/lib/changelog";
+import { clearAuthCache } from "@/lib/authCache";
 
 async function sendOtpEmail(to: string, otp: string) {
   const transporter = nodemailer.createTransport({
@@ -113,6 +114,7 @@ export async function DELETE(req: NextRequest) {
     if (session) {
       await logChange(session.email, "logout", "auth", undefined, getIp(req));
       await db.adminSession.delete({ where: { token } }).catch(() => {});
+      clearAuthCache(); // a request between the log line and the delete could have re-cached it
     }
   }
   const res = NextResponse.json({ ok: true });

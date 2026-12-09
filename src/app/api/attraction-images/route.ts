@@ -4,6 +4,7 @@ import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { getSessionUser, can, getIp } from "@/lib/auth";
 import { logChange } from "@/lib/changelog";
+import { webPhoto } from "@/lib/image";
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -26,12 +27,16 @@ export async function POST(req: NextRequest) {
   if (file.size > MAX_BYTES)
     return NextResponse.json({ error: "File too large (max 5 MB)" }, { status: 413 });
 
-  const EXT_MAP: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
-  const ext = EXT_MAP[file.type];
+  // GIFs kept as-is (animation); everything else shrunk to a web-size WebP
+  const raw = Buffer.from(await file.arrayBuffer());
+  const gif = file.type === "image/gif";
+  const data = gif ? raw : await webPhoto(raw).catch(() => null);
+  if (!data) return NextResponse.json({ error: "Could not read that image" }, { status: 415 });
+  const ext = gif ? "gif" : "webp";
   const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
   const dir = join(process.cwd(), "public", "attractions");
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, filename), Buffer.from(await file.arrayBuffer()));
+  await writeFile(join(dir, filename), data);
 
   const row = await db.attractionImage.create({
     data: { attractionId, imageUrl: `/attractions/${filename}` },

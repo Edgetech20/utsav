@@ -8,7 +8,7 @@ import {
   MessageSquare, ImageIcon, Menu, X, QrCode, Settings, ClipboardList, Globe, CalendarDays, History, ShieldCheck, Tent, BadgeCheck, BedDouble, Car, Cctv, KeyRound, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { ToastProvider } from "./toast";
-import { C } from "./ui";
+import { C, useDesktop } from "./ui";
 import type { SessionUser } from "@/lib/auth";
 import { isScopedCaller } from "@/lib/permissions";
 
@@ -89,27 +89,16 @@ export default function Sidebar({ children, eventTitle, user }: {
 }) {
   const pathname  = usePathname();
   const router    = useRouter();
-  const [desktop, setDesktop]   = useState(false);
+  const desktop = useDesktop(null);
   const [drawerOpen, setDrawer] = useState(false);
-  const [collapsed, setCollapsed] = useState(false); // open by default, remembered per browser
-
-  useEffect(() => {
-    try { setCollapsed(localStorage.getItem(LS_KEY) === "1"); } catch {}
-  }, []);
+  // open by default, remembered per browser (read on first render: only shown once `desktop` is known, so no mismatch)
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(LS_KEY) === "1"; } catch { return false; } });
   function toggleCollapse() {
     setCollapsed(prev => {
       try { localStorage.setItem(LS_KEY, prev ? "0" : "1"); } catch {}
       return !prev;
     });
   }
-
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
-    setDesktop(mq.matches);
-    const h = (e: MediaQueryListEvent) => setDesktop(e.matches);
-    mq.addEventListener("change", h);
-    return () => mq.removeEventListener("change", h);
-  }, []);
 
   useEffect(() => { setDrawer(false); }, [pathname]);
 
@@ -279,6 +268,10 @@ export default function Sidebar({ children, eventTitle, user }: {
   );
 
   const sideW = collapsed ? COLLAPSED_W : SIDEBAR_W;
+
+  // Server / hydration render: width and collapsed state aren't known yet. Draw only the background, so the page
+  // appears once in its final layout instead of mobile → desktop → collapsed (layout shift, CLS was 1.25).
+  if (desktop === null) return <div style={{ minHeight: "100vh", background: C.bg }} />;
 
   return (
     <ToastProvider>

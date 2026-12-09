@@ -50,6 +50,10 @@ npx --no-install jiti scripts/migrate-roles.ts
 echo "==> Relabelling old WhatsApp log types..."
 npx --no-install jiti scripts/fix-wa-log-types.ts
 
+# Attraction photos uploaded before upload-time compression → WebP (safe to re-run)
+echo "==> Compressing attraction photos..."
+npx --no-install jiti scripts/compress-attractions.ts
+
 # ── People counter (Python, started by the server itself) ──
 # ponytail: CPU-only torch keeps it ~1 GB; drop the index-url line on a GPU server
 if [ ! -x ".venv-surv/bin/python" ]; then
@@ -75,12 +79,13 @@ pm2 delete wa-bot 2>/dev/null || true
 pm2 delete wa-bot-utsav 2>/dev/null || true
 
 echo "==> Starting / restarting combined server (Next.js + WA bot)..."
+# 768 MB heap: the old 256 MB cap left the app (~230 MB) collecting garbage constantly, slowing every request.
+# --update-env so an existing process picks the new NODE_OPTIONS up (plain restart keeps the old ones).
+export NODE_OPTIONS="--max-old-space-size=768"
 if pm2 describe utsav &> /dev/null; then
-  pm2 restart utsav
+  pm2 restart utsav --update-env
 else
-  NODE_OPTIONS="--max-old-space-size=256" \
-  pm2 start utsav-start.js --name utsav \
-    --max-memory-restart 700M
+  pm2 start utsav-start.js --name utsav --max-memory-restart 1G
 fi
 
 echo "==> Saving PM2 process list..."

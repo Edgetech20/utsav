@@ -11,6 +11,16 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   if (!can(user, "whatsapp", "view")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+  // ?counts=1 → { sent, failed, pending } for the dashboard card
+  if (new URL(req.url).searchParams.get("counts")) {
+    const [log, pending] = await Promise.all([
+      db.waLog.groupBy({ by: ["status"], _count: { id: true } }),
+      db.waQueue.count({ where: { status: "pending" } }),
+    ]);
+    const n = Object.fromEntries(log.map(r => [r.status, r._count.id]));
+    return NextResponse.json({ sent: n.sent ?? 0, failed: n.failed ?? 0, pending });
+  }
+
   const [logs, queue, leaders, sendNowRow] = await Promise.all([
     db.waLog.findMany({ orderBy: { sentAt: "desc" }, take: 500 }),
     db.waQueue.findMany({ where: { status: "pending" }, orderBy: { createdAt: "desc" } }),

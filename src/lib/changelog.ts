@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { clearAuthCache } from "@/lib/authCache";
 
 /** Write an audit log entry. Fire-and-forget safe — errors are swallowed. */
 export async function logChange(
@@ -8,6 +9,8 @@ export async function logChange(
   detail?: Record<string, unknown>,
   ip?: string,
 ): Promise<void> {
+  // login / logout / user / role changes: permissions must apply on the next request, not after the cache TTL
+  if (resource === "auth" || /^(user|role|roles):/.test(resource)) clearAuthCache();
   try {
     await db.changeLog.create({
       data: {

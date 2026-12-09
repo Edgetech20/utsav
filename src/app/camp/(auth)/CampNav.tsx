@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { ToastProvider } from "@/app/admin/dashboard/toast";
+import { useDesktop } from "@/app/admin/dashboard/ui";
 
 // ── Context ───────────────────────────────────────────────────────────────────
 const CampCtx = createContext<SessionUser | null>(null);
@@ -50,24 +51,10 @@ export default function CampNav({
   module?: ModuleCfg; // other modules (e.g. volunteer) reuse this shell; defaults to Medical Camp
 }) {
   const pathname  = usePathname();
-  const [desktop,   setDesktop]   = useState(false);
+  const desktop = useDesktop(null);
   const [drawer,    setDrawer]    = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
-
-  // Responsive breakpoint
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
-    setDesktop(mq.matches);
-    const h = (e: MediaQueryListEvent) => setDesktop(e.matches);
-    mq.addEventListener("change", h);
-    return () => mq.removeEventListener("change", h);
-  }, []);
-
-  // Persist collapse state
-  useEffect(() => {
-    const saved = localStorage.getItem(LS_KEY);
-    if (saved !== null) setCollapsed(saved === "1");
-  }, []);
+  // remembered per browser; read on first render (only shown once `desktop` is known, so no hydration mismatch)
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(LS_KEY) === "1"; } catch { return false; } });
 
   function toggleCollapse() {
     setCollapsed(prev => {
@@ -213,6 +200,10 @@ export default function CampNav({
       </nav>
     );
   }
+
+  // Server / hydration render: width and collapsed state aren't known yet. Draw only the background, so the page
+  // appears once in its final layout instead of mobile → desktop → collapsed (layout shift, CLS was 1.25).
+  if (desktop === null) return <div style={{ minHeight: "100vh", background: C.bg }} />;
 
   return (
     <ToastProvider>

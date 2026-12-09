@@ -21,11 +21,11 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   if (!can(user, "rsvp", "view")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const entries = await db.rsvp.findMany({
-    where: isScopedCaller(user) ? { assignedTo: user.email } : undefined,
-    include: { assignee: { select: { email: true, name: true } } },
-    orderBy: { submittedAt: "desc" },
-  });
+  const where = isScopedCaller(user) ? { assignedTo: user.email } : undefined;
+  // ?dates=1 → only submittedAt (dashboard counts per day; the full rows are ~50× bigger)
+  const entries = new URL(req.url).searchParams.get("dates")
+    ? await db.rsvp.findMany({ where, select: { submittedAt: true }, orderBy: { submittedAt: "desc" } })
+    : await db.rsvp.findMany({ where, include: { assignee: { select: { email: true, name: true } } }, orderBy: { submittedAt: "desc" } });
   return NextResponse.json({ entries, scoped: isScopedCaller(user) });
 }
 

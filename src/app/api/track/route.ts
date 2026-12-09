@@ -15,23 +15,21 @@ export async function POST(req: NextRequest) {
   const type = t === "attend" ? "attend" : t === "map" ? "map" : "view";
   const ip = getIp(req);
 
-  const existing = await db.clickEvent.findFirst({ where: { type, ip } });
+  // runs on every public page view: just record it (the totals it used to return were never read)
   await db.clickEvent.create({ data: { type, ip } });
-
-  const [unique, hits] = await Promise.all([
-    db.clickEvent.groupBy({ by: ["ip"], where: { type } }).then(r => r.length),
-    db.clickEvent.count({ where: { type } }),
-  ]);
-
-  return NextResponse.json({ unique, hits, isNew: !existing });
+  return NextResponse.json({ ok: true });
 }
+
+// COUNT(DISTINCT) in MySQL — groupBy({ by: ["ip"] }) pulled every visitor IP into Node just to count them
+const distinctIps = async (type: string) =>
+  Number((await db.$queryRaw<{ n: bigint }[]>`SELECT COUNT(DISTINCT ip) AS n FROM ClickEvent WHERE type = ${type}`)[0]?.n ?? 0);
 
 export async function GET(_req: NextRequest) {
   const [views, viewHits, attending, mapClicks, mapHits, rsvp, rsvpAgg] = await Promise.all([
-    db.clickEvent.groupBy({ by: ["ip"], where: { type: "view" } }).then(r => r.length),
+    distinctIps("view"),
     db.clickEvent.count({ where: { type: "view" } }),
-    db.clickEvent.groupBy({ by: ["ip"], where: { type: "attend" } }).then(r => r.length),
-    db.clickEvent.groupBy({ by: ["ip"], where: { type: "map" } }).then(r => r.length),
+    distinctIps("attend"),
+    distinctIps("map"),
     db.clickEvent.count({ where: { type: "map" } }),
     db.rsvp.count(),
     db.rsvp.aggregate({ _sum: { totalAttending: true } }),

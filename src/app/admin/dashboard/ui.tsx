@@ -1,17 +1,19 @@
 "use client";
-import { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, useEffect, useState } from "react";
+import { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, useSyncExternalStore } from "react";
 
 // ── Responsive hook ───────────────────────────────────────────────────────────
-export function useDesktop() {
-  const [desktop, setDesktop] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
-    setDesktop(mq.matches);
-    const h = (e: MediaQueryListEvent) => setDesktop(e.matches);
-    mq.addEventListener("change", h);
-    return () => mq.removeEventListener("change", h);
-  }, []);
-  return desktop;
+const desktopMq = () => window.matchMedia("(min-width: 768px)");
+function onWidth(cb: () => void) {
+  const mq = desktopMq();
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+/** Desktop width (≥ 768px). Right on the first render in the browser, so pages don't render mobile then jump;
+ *  `ssr` is what the server (and hydration) gets — the nav shells pass null to wait for the real value. */
+export function useDesktop(): boolean;
+export function useDesktop(ssr: null): boolean | null;
+export function useDesktop(ssr: boolean | null = false) {
+  return useSyncExternalStore(onWidth, () => desktopMq().matches, () => ssr);
 }
 
 // ── Design tokens ─────────────────────────────────────────────────────────────

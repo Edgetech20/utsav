@@ -107,6 +107,7 @@ model Rsvp {
   assignee       AdminUser? @relation(fields: [assignedTo], references: [email], onDelete: SetNull)
 
   @@index([assignedTo])
+  @@index([waSent, submittedAt]) // WA bot polls "not yet messaged" every 10 s
 }
 
 model ClickEvent {
@@ -116,6 +117,7 @@ model ClickEvent {
   createdAt DateTime @default(now())
 
   @@index([type, ip])
+  @@index([type, createdAt]) // dashboard 14-day series
 }
 
 model WaLog {
@@ -126,6 +128,9 @@ model WaLog {
   status   String // 'sent' | 'failed'
   error    String?
   sentAt   DateTime @default(now())
+
+  @@index([sentAt]) // newest-first log, today's sent count (daily cap)
+  @@index([status])
 }
 
 model FeedbackResponse {
@@ -213,6 +218,7 @@ model WaQueue {
   sentAt        DateTime?
 
   @@index([source, createdAt])
+  @@index([status, createdAt]) // WA bot polls pending every 10 s; logs + counts by status
 }
 
 model DynamicForm {

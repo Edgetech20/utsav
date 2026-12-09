@@ -3,13 +3,7 @@
 import { useEffect, useState } from "react";
 import { use } from "react";
 import { CheckCircle, AlertCircle } from "lucide-react";
-import * as Icons from "lucide-react";
-function LucideIcon({ name, size = 14 }: { name: string; size?: number }) {
-  if (!name?.trim()) return null;
-  const key = name.charAt(0).toUpperCase() + name.slice(1);
-  const Icon = (Icons as Record<string, unknown>)[key] as React.ComponentType<{ size?: number }> | undefined;
-  return Icon ? <Icon size={size} /> : null;
-}
+import LucideIcon from "@/app/LucideIcon";
 
 type FieldValidation = {
   format?: "email" | "phone" | "numeric";

@@ -2,13 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MapPin, Calendar, Navigation, CheckCircle, ChevronDown, Stethoscope, UtensilsCrossed, Footprints, BookOpen, Camera, ShoppingBag, Music, Mic, Palette, Theater, Sparkles, Sun, Moon } from "lucide-react";
-import * as Icons from "lucide-react";
-function LucideIcon({ name, size = 14 }: { name: string; size?: number }) {
-  if (!name?.trim()) return null;
-  const key = name.charAt(0).toUpperCase() + name.slice(1);
-  const Icon = (Icons as Record<string, unknown>)[key] as React.ComponentType<{ size?: number }> | undefined;
-  return Icon ? <Icon size={size} /> : null;
-}
+import LucideIcon from "@/app/LucideIcon";
 
 const DARK = {
   bg:      '#0E0E0E',

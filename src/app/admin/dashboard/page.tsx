@@ -7,7 +7,6 @@ import { C, Card, StatCard, Skeleton, useDesktop } from "./ui";
 // ── Types ─────────────────────────────────────────────────────────────────────
 type TrackStats  = { views: number; viewHits: number; attending: number; mapClicks: number; mapHits: number };
 type Entry       = { submittedAt: string };
-type LogEntry    = { status: string; type: string };
 type DaySeries   = { day: string; total: number; unique: number; repeat: number };
 type FormSummary = { id: number; name: string; responseCount: number };
 
@@ -220,7 +219,7 @@ export default function DashboardPage() {
   const desktop = useDesktop();
   const [track,      setTrack]      = useState<TrackStats | null>(null);
   const [rsvp,       setRsvp]       = useState<Entry[]>([]);
-  const [waLog,      setWaLog]      = useState<LogEntry[]>([]);
+  const [wa,         setWa]         = useState({ sent: 0, failed: 0, pending: 0 });
   const [viewSeries, setViewSeries] = useState<DaySeries[]>([]);
   const [forms,      setForms]      = useState<FormSummary[]>([]);
   const [eventName,  setEventName]  = useState("প্রিয়বোধী মহোৎসব");
@@ -230,15 +229,15 @@ export default function DashboardPage() {
     function tick() {
       Promise.all([
         fetch("/api/track").then(r => r.json()),
-        fetch("/api/rsvp").then(r => r.json()),
-        fetch("/api/wa-log").then(r => r.json()),
+        fetch("/api/rsvp?dates=1").then(r => r.json()),
+        fetch("/api/wa-log?counts=1").then(r => r.ok ? r.json() : null),
         fetch("/api/track/series").then(r => r.json()),
         fetch("/api/forms").then(r => r.json()),
         fetch("/api/settings").then(r => r.json()),
       ]).then(([t, rv, wl, vs, fm, st]) => {
         setTrack(t);
         setRsvp(rv?.entries ?? []);
-        setWaLog(Array.isArray(wl) ? wl : []);
+        if (wl) setWa(wl);
         setViewSeries(Array.isArray(vs) ? vs : []);
         setForms(Array.isArray(fm) ? fm : []);
         const title = `${st.event_title || "প্রিয়বোধী"} ${st.event_title_sub || "মহোৎসব"}`;
@@ -261,9 +260,7 @@ export default function DashboardPage() {
   ];
 
   // WA delivery
-  const waSent    = waLog.filter(l => l.status === "sent").length;
-  const waFailed  = waLog.filter(l => l.status === "failed").length;
-  const waPending = waLog.filter(l => l.status === "pending").length;
+  const { sent: waSent, failed: waFailed, pending: waPending } = wa;
 
   // Stat cards
   const CARDS = track ? [

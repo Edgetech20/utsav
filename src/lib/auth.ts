@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { splitPerm } from "@/lib/permissions";
+import { cachedAuth } from "@/lib/authCache";
 
 export type SessionUser = {
   email: string;
@@ -43,7 +44,10 @@ export async function getVolunteerByToken(token: string | undefined): Promise<Se
 /** Resolve a session token to the user with permissions flattened from their roles. */
 export async function getUserByToken(token: string | undefined): Promise<SessionUser | null> {
   if (!token) return null;
+  return cachedAuth(token, () => loadUser(token));
+}
 
+async function loadUser(token: string): Promise<SessionUser | null> {
   const session = await db.adminSession.findUnique({
     where: { token },
     include: { user: { include: {
