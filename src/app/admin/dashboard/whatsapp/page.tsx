@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { Wifi, QrCode, CheckCircle, XCircle, Clock, RefreshCw, ScrollText, X, Send, Users, CheckSquare, Square, RotateCcw, Play, Pause, LogOut, Timer, Crown } from "lucide-react";
 import { C, Button, Badge, Card, Spinner, Table, Thead, Th, Tbody, Td, Tr, Skeleton, Empty, Pagination, useDesktop } from "../ui";
 import { useToast } from "../toast";
+import { LEAD_ROLES } from "@/lib/volRoles";
 
 type WaStatus  = { status: string; qr?: string; updatedAt?: string };
 /** The bot rewrites the QR every ~20s while it waits; an older one is from a bot that has stopped and can't be scanned. */
 const qrLive = (wa: WaStatus) => wa.status === "qr" && !!wa.qr && !!wa.updatedAt && Date.now() - new Date(wa.updatedAt).getTime() < 90_000;
-type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null; leader?: boolean; held?: boolean; sendNow?: boolean };
-type Template  = { id: number; key: string; name: string; body: string; enabled: boolean };
+type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null; lead?: string | null; held?: boolean; sendNow?: boolean };
+/** module = a volunteer / accommodation / parking / surveillance message: always on, shows its placeholders and default */
+type Template  = { id: number; key: string; name: string; body: string; enabled: boolean; module?: boolean; desc?: string; vars?: string; def?: string };
 type Recipient = { name: string; mobile: string };
 type Tab       = "connect" | "analytics" | "templates" | "logs" | "settings";
 type WaConfig  = { wa_interval_min: string; wa_interval_max: string; wa_daily_cap: string; wa_hours_from: string; wa_hours_to: string };
@@ -750,7 +752,7 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   );
 }
 
-function TemplateCard({ tpl, onSave }: { tpl: Template; onSave: (key: string, body: string, enabled: boolean) => Promise<void> }) {
+function TemplateCard({ tpl, onSave }: { tpl: Template; onSave: (key: string, body: string, enabled: boolean) => Promise<boolean> }) {
   const [body, setBody]       = useState(tpl.body);
   const [enabled, setEnabled] = useState(tpl.enabled);
   const [saving, setSaving]   = useState(false);
@@ -759,7 +761,7 @@ function TemplateCard({ tpl, onSave }: { tpl: Template; onSave: (key: string, bo
 
   async function save() {
     setSaving(true);
-    await onSave(tpl.key, body, enabled);
+    if (!(await onSave(tpl.key, body, enabled))) setBody(tpl.body); // rejected → back to the saved text
     setSaving(false);
   }
 
@@ -768,23 +770,26 @@ function TemplateCard({ tpl, onSave }: { tpl: Template; onSave: (key: string, bo
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 14, gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ background: C.borderLight, borderRadius: 8, padding: 7, display: "flex", color: C.textSub }}>
-            {meta?.icon}
+            {meta?.icon ?? <Send size={15} />}
           </div>
           <div>
             <p style={{ fontSize: 14, fontWeight: 700, color: C.text, margin: 0 }}>{meta?.label ?? tpl.name}</p>
-            <p style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>{meta?.desc}</p>
+            <p style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>{meta?.desc ?? tpl.desc}</p>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-          <span style={{ fontSize: 12, color: enabled ? C.green : C.textMuted, fontWeight: 600 }}>
-            {enabled ? "On" : "Off"}
-          </span>
-          <Toggle on={enabled} onChange={setEnabled} />
-        </div>
+        {!tpl.module && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <span style={{ fontSize: 12, color: enabled ? C.green : C.textMuted, fontWeight: 600 }}>
+              {enabled ? "On" : "Off"}
+            </span>
+            <Toggle on={enabled} onChange={setEnabled} />
+          </div>
+        )}
       </div>
 
-      <p style={{ fontSize: 11, color: C.textMuted, marginBottom: 8 }}>
-        Use <code style={{ background: C.borderLight, padding: "1px 5px", borderRadius: 4 }}>{"{name}"}</code> for first name.
+      <p style={{ fontSize: 11, color: C.textMuted, marginBottom: 8, lineHeight: 1.6 }}>
+        {tpl.module ? <>Placeholders: <code style={{ background: C.borderLight, padding: "1px 5px", borderRadius: 4 }}>{tpl.vars}</code></>
+          : <>Use <code style={{ background: C.borderLight, padding: "1px 5px", borderRadius: 4 }}>{"{name}"}</code> for first name.</>}
       </p>
 
       <textarea
@@ -802,8 +807,11 @@ function TemplateCard({ tpl, onSave }: { tpl: Template; onSave: (key: string, bo
         }}
       />
 
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 12 }}>
         <Button disabled={!dirty} loading={saving} onClick={save}>Save</Button>
+        {tpl.def && body !== tpl.def && (
+          <button onClick={() => setBody(tpl.def!)} style={{ border: "none", background: "none", color: C.gold, fontSize: 12, cursor: "pointer", padding: 0 }}>Reset to default</button>
+        )}
       </div>
     </Card>
   );
@@ -964,13 +972,15 @@ function TemplatesTab() {
   }, []);
 
   async function handleSave(key: string, body: string, enabled: boolean) {
-    await fetch("/api/wa-template", {
+    const res = await fetch("/api/wa-template", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key, body, enabled }),
-    });
-    setTemplates(prev => prev.map(t => t.key === key ? { ...t, body, enabled } : t));
+    }).catch(() => null);
+    if (!res?.ok) { toast((await res?.json().catch(() => null))?.error ?? "Save failed", "error"); return false; }
+    setTemplates(prev => prev.map(t => t.key === key ? { ...t, body: body.trim() || t.def || body, enabled } : t));
     toast("Template saved", "success");
+    return true;
   }
 
   async function handleSend(msg: string, selected: Recipient[]) {
@@ -1000,10 +1010,26 @@ function TemplatesTab() {
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: desktop ? "repeat(3, 1fr)" : "1fr", gap: 16 }}>
-          {templates.map(tpl => (
+          {templates.filter(t => !t.module).map(tpl => (
             <TemplateCard key={tpl.key} tpl={tpl} onSave={handleSave} />
           ))}
         </div>
+      )}
+
+      {!loading && templates.some(t => t.module) && (
+        <>
+          <p style={{ fontSize: 12, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "0.07em", margin: "8px 0 0" }}>
+            Module Messages
+          </p>
+          <p style={{ fontSize: 12, color: C.textMuted, margin: "-8px 0 0" }}>
+            Sent by Volunteer, Accommodation, Parking and Surveillance. Same text as each module&apos;s Settings page.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: desktop ? "repeat(3, 1fr)" : "1fr", gap: 16 }}>
+            {templates.filter(t => t.module).map(tpl => (
+              <TemplateCard key={`${tpl.key}:${tpl.body}`} tpl={tpl} onSave={handleSave} />
+            ))}
+          </div>
+        </>
       )}
 
       {composeOpen && <ComposeModal onClose={() => setCompose(false)} onSend={handleSend} />}
@@ -1177,6 +1203,8 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
   const [page, setPage]       = useState(1);
   const [resending, setRes]   = useState<number | null>(null);
   const [sendingNow, setSN]   = useState<number | null>(null);
+  const [leadF, setLeadF]     = useState(""); // "" all · "any" every volunteer lead · or one LEAD_ROLES title
+  const shown = leadF ? rows.filter(r => leadF === "any" ? r.lead : r.lead === leadF) : rows;
   const PER_PAGE = 25;
 
   async function resend(r: Row) {
@@ -1217,7 +1245,15 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
         <p style={{ fontSize: 13, fontWeight: 700, color: C.textSub, textTransform: "uppercase", letterSpacing: "0.07em", margin: 0 }}>
           Message Log
         </p>
-        <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} onClick={onRefresh}>Refresh</Button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <select value={leadF} onChange={e => { setLeadF(e.target.value); setPage(1); }} aria-label="Filter by volunteer lead"
+            style={{ fontSize: 12, padding: "6px 8px", borderRadius: 8, border: `1px solid ${leadF ? C.goldBorder : C.border}`, background: leadF ? C.goldBg : C.surface, color: leadF ? C.gold : C.textSub, cursor: "pointer" }}>
+            <option value="">All messages</option>
+            <option value="any">Volunteer leads (all)</option>
+            {LEAD_ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <Button variant="secondary" size="sm" icon={<RefreshCw size={13} />} onClick={onRefresh}>Refresh</Button>
+        </div>
       </div>
       <Table>
         <Thead>
@@ -1233,13 +1269,13 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
         <Tbody>
           {loading ? (
             <SkeletonRows />
-          ) : rows.length === 0 ? (
+          ) : shown.length === 0 ? (
             <Tr>
               <Td style={{ padding: 0, border: "none" }} colSpan={6}>
-                <Empty icon={<ScrollText size={40} />} title="No messages yet" />
+                <Empty icon={<ScrollText size={40} />} title={rows.length ? "No messages for this filter" : "No messages yet"} />
               </Td>
             </Tr>
-          ) : rows.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((r, i) => {
+          ) : shown.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((r, i) => {
             const { icon: Icon, variant, label } = STATUS_CFG[r.status];
             const typeMeta = TYPE_LABEL[r.type] ?? { label: r.type, variant: "blue" as const };
             return (
@@ -1248,7 +1284,7 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
                 <Td><Badge variant={typeMeta.variant}>{typeMeta.label}</Badge></Td>
                 <Td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
                   {r.name}
-                  {r.leader && <Badge variant="gold" icon={<Crown size={10} />} style={{ marginLeft: 6 }}>Leader</Badge>}
+                  {r.lead && <Badge variant="gold" icon={<Crown size={10} />} style={{ marginLeft: 6 }}>{r.lead}</Badge>}
                 </Td>
                 <Td>
                   <span style={{ fontFamily: "monospace", fontSize: 12, color: C.textSub }}>{r.whatsapp}</span>
@@ -1276,7 +1312,7 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
           })}
         </Tbody>
       </Table>
-      <Pagination page={page} total={rows.length} perPage={PER_PAGE} onChange={setPage} />
+      <Pagination page={page} total={shown.length} perPage={PER_PAGE} onChange={setPage} />
     </div>
   );
 }

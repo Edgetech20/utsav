@@ -21,6 +21,11 @@ export function checkPin(pin: string, stored: string | null) {
   return got.length === Buffer.from(hash, "hex").length && crypto.timingSafeEqual(got, Buffer.from(hash, "hex"));
 }
 
+export const DEFAULT_VOL_PIN_TPL =
+  "Namaskar {name} 🙏\nYou are registered as a volunteer for *{event}* ({dept}).\n\n📱 App: {link}\n🪪 ID: *{id}*\n🔑 PIN: *{pin}*\n\nDo not share your PIN.";
+export const DEFAULT_VOL_IDCHANGE_TPL =
+  "Namaskar {name} 🙏\nYour volunteer ID for *{event}* has changed ({dept}).\n\n📱 App: {link}\n🪪 ID: *{id}*\n🔑 PIN: unchanged\n\nDo not share your PIN.";
+
 /**
  * New PIN for a volunteer + queue the WhatsApp with app link, ID and PIN.
  * `pin: false` keeps the current PIN (ID changed after a department move) and says so.
@@ -28,20 +33,12 @@ export function checkPin(pin: string, stored: string | null) {
 export async function sendAppAccess(volunteerId: number, origin: string, opts: { pin?: boolean } = {}) {
   const v = await db.volunteer.findUnique({ where: { id: volunteerId }, include: { department: true } });
   if (!v) return null;
-  const event = (await db.setting.findUnique({ where: { key: "event_title" } }))?.value || "Utsav";
   const newPin = opts.pin === false && v.pinHash ? null : genPin();
-  const message = [
-    `Namaskar ${v.name} 🙏`,
-    newPin
-      ? `You are registered as a volunteer for *${event}* (${v.department.name}).`
-      : `Your volunteer ID for *${event}* has changed (${v.department.name}).`,
-    ``,
-    `📱 App: ${origin}/app`,
-    `🪪 ID: *${v.code}*`,
-    newPin ? `🔑 PIN: *${newPin}*` : `🔑 PIN: unchanged`,
-    ``,
-    `Do not share your PIN.`,
-  ].join("\n");
+  const key = newPin ? "vol_wa_pin" : "vol_wa_idchange"; // editable in WhatsApp → Templates
+  const rows = await db.setting.findMany({ where: { key: { in: ["event_title", key] } } });
+  const st = Object.fromEntries(rows.map(r => [r.key, r.value]));
+  const vars: Record<string, string> = { name: v.name, event: st.event_title || "Utsav", dept: v.department.name, link: `${origin}/app`, id: v.code, pin: newPin ?? "" };
+  const message = (st[key] || (newPin ? DEFAULT_VOL_PIN_TPL : DEFAULT_VOL_IDCHANGE_TPL)).replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? vars[k] : m));
   const wa = await db.waQueue.create({ data: { whatsapp: v.mobile, recipientName: v.name, message, source: "volunteer" } });
   await db.volunteer.update({
     where: { id: v.id },

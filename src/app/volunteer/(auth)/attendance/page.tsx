@@ -6,9 +6,10 @@ import { C, Button, Search, PageHeader, Th, Td, Tr, Card, Empty, Spinner, Avatar
 import { useToast } from "@/app/admin/dashboard/toast";
 import { useCampUser } from "@/app/camp/(auth)/CampNav";
 import { volCanAttend } from "../VolNav";
+import { leadTitle } from "@/lib/volRoles";
 
 type Dept = { id: number; code: string; name: string; isActive: boolean };
-type Row = { id: number; code: string; name: string; mobile: string; isLeader: boolean; departmentId: number; present: boolean | null; markedBy: string | null };
+type Row = { id: number; code: string; name: string; mobile: string; isLeader: boolean; leadRank: number | null; departmentId: number; present: boolean | null; markedBy: string | null };
 type Day = { date: string; label: string | null };
 type Data = { date: string; today: string; schedule: Day[]; open: boolean; volunteers: Row[] };
 
@@ -336,7 +337,7 @@ export default function AttendancePage() {
                                 <Avatar name={v.name} size={34} style={v.isLeader ? { background: C.goldBg, color: "#9A7B45" } : undefined} />
                                 <div style={{ minWidth: 0 }}>
                                   <p style={{ display: "flex", alignItems: "center", gap: 5, fontWeight: 600, color: C.text, margin: 0 }}>
-                                    {v.name}{v.isLeader && <Crown size={12} color={C.gold} aria-label="Team leader" />}
+                                    {v.name}{v.isLeader && <Crown size={12} color={C.gold} aria-label={leadTitle(v) ?? ""}><title>{leadTitle(v)}</title></Crown>}
                                   </p>
                                   <p style={{ fontSize: 11.5, fontWeight: 700, color: "#9A7B45", letterSpacing: "0.04em", margin: "1px 0 0", fontVariantNumeric: "tabular-nums" }}>{v.code}</p>
                                 </div>

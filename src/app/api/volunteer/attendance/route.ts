@@ -21,8 +21,8 @@ export async function GET(req: NextRequest) {
     : schedule.filter(d => d.date < today).at(-1)?.date ?? today;
 
   const vols = await db.volunteer.findMany({
-    orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { code: "asc" }],
-    select: { id: true, code: true, name: true, mobile: true, isLeader: true, departmentId: true, attendance: { where: { date }, select: { present: true, markedBy: true } } },
+    orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { leadRank: "asc" }, { code: "asc" }],
+    select: { id: true, code: true, name: true, mobile: true, isLeader: true, leadRank: true, departmentId: true, attendance: { where: { date }, select: { present: true, markedBy: true } } },
   });
   return NextResponse.json({
     date, today, schedule,

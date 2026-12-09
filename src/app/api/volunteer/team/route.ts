@@ -15,8 +15,8 @@ export async function GET(req: NextRequest) {
   const { today: date, open, next } = await attendanceWindow();
   const members = await db.volunteer.findMany({
     where: { departmentId: v.departmentId },
-    orderBy: [{ isLeader: "desc" }, { code: "asc" }],
-    select: { id: true, code: true, name: true, mobile: true, isLeader: true, gateLotId: true, ...(v.isLeader && { attendance: { where: { date }, select: { present: true } } }) },
+    orderBy: [{ isLeader: "desc" }, { leadRank: "asc" }, { code: "asc" }],
+    select: { id: true, code: true, name: true, mobile: true, isLeader: true, leadRank: true, gateLotId: true, ...(v.isLeader && { attendance: { where: { date }, select: { present: true } } }) },
   });
   return NextResponse.json({
     date, isLeader: v.isLeader,
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     members: members.map(({ attendance, mobile, gateLotId, ...m }) => ({
       ...m,
       gateLotId: v.isLeader ? gateLotId : undefined, // leader sees and sets gate postings
-      mobile: v.isLeader || m.isLeader ? mobile : null, // members see only the leader's number
+      mobile: v.isLeader || m.isLeader ? mobile : null, // members see only their leads' numbers
       present: v.isLeader ? (attendance?.[0]?.present ?? null) : undefined, // null = not marked yet
     })),
   });

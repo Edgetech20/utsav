@@ -6,6 +6,7 @@ import { ToastProvider } from "@/app/admin/dashboard/toast";
 import GatePanel from "@/app/parking/(auth)/gate/GatePanel";
 import { capOf, typeLabel, type LotsData } from "@/app/parking/(auth)/shared";
 import { VTYPES } from "@/lib/parking";
+import { leadTitle } from "@/lib/volRoles";
 
 const C = {
   bg: "#F5F7FA", surface: "#ffffff", border: "#E8ECF0", text: "#0F172A", textSub: "#64748B", textMuted: "#94A3B8",
@@ -36,9 +37,10 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { .va-sheet { animation: none; } }
 `;
 
+type Lead = { name: string; mobile: string; title: string };
 type Me = {
-  name: string; code: string; mobile: string; department: string; isLeader: boolean;
-  leader: { name: string; mobile: string } | null; canGate: boolean; canParking: boolean; gateLotId: number | null;
+  name: string; code: string; mobile: string; department: string; isLeader: boolean; leadTitle: string | null;
+  leads: Lead[]; canGate: boolean; canParking: boolean; gateLotId: number | null;
 };
 
 export default function VolApp({ event, me }: { event: string; me?: Me }) {
@@ -171,7 +173,7 @@ function VolCard({ event, me, big }: { event?: string; me: Me; big?: boolean }) 
         </div>
         {me.isLeader && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 9px", borderRadius: 20, fontSize: 11, fontWeight: 700, background: "rgba(201,169,110,0.18)", color: C.gold, whiteSpace: "nowrap" }}>
-            <Crown size={11} /> Team leader
+            <Crown size={11} /> {me.leadTitle}
           </span>
         )}
       </div>
@@ -182,12 +184,12 @@ function VolCard({ event, me, big }: { event?: string; me: Me; big?: boolean }) 
   );
 }
 
-function LeaderRow({ leader }: { leader: { name: string; mobile: string } }) {
+function LeaderRow({ leader }: { leader: Lead }) {
   return (
     <a href={`tel:${leader.mobile}`} className="va-tile" style={{ ...panel, display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", textDecoration: "none" }}>
       <Crown size={18} color={C.goldText} />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 11, color: C.textMuted }}>Your team leader</span>
+        <span style={{ display: "block", fontSize: 11, color: C.textMuted }}>{leader.title}</span>
         <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: C.text }}>{leader.name}</span>
       </span>
       <Phone size={17} color={C.textSub} aria-label="Call" />
@@ -296,7 +298,7 @@ function HomeTab({ event, me, go }: { event: string; me: Me; go: (t: Tab) => voi
       <p style={{ fontSize: 13, color: C.textSub, margin: 0 }}>{event}</p>
       <h1 style={{ ...h1, margin: "4px 0 16px" }}>Namaskar, {me.name.split(" ")[0]}</h1>
       <VolCard me={me} />
-      {me.leader && <div style={{ marginTop: 12 }}><LeaderRow leader={me.leader} /></div>}
+      {me.leads.map(l => <div key={l.mobile} style={{ marginTop: 12 }}><LeaderRow leader={l} /></div>)}
       {me.canGate && (
         <button onClick={() => go("gate")} className="va-btn" style={{ marginTop: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
           <DoorOpen size={18} /> Open gate
@@ -316,7 +318,7 @@ function GateTab({ fixedLotId }: { fixedLotId: number | null }) {
   );
 }
 
-type Member = { id: number; code: string; name: string; mobile: string | null; isLeader: boolean; present?: boolean | null; gateLotId?: number | null };
+type Member = { id: number; code: string; name: string; mobile: string | null; isLeader: boolean; leadRank: number | null; present?: boolean | null; gateLotId?: number | null };
 
 // Team list for everyone; the team leader also marks today's attendance here
 function TeamTab({ me }: { me: Me }) {
@@ -398,7 +400,7 @@ function TeamTab({ me }: { me: Me }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <p style={{ fontSize: 14, fontWeight: 600, color: C.text, margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
-                  {m.isLeader && <Crown size={13} color={C.goldText} aria-label="Team leader" style={{ flexShrink: 0 }} />}
+                  {m.isLeader && <Crown size={13} color={C.goldText} aria-label={leadTitle(m) ?? ""} style={{ flexShrink: 0 }}><title>{leadTitle(m)}</title></Crown>}
                   {m.code === me.code && <span style={{ fontSize: 11, color: C.textMuted, fontWeight: 500 }}>(you)</span>}
                 </p>
                 <p style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textMuted, margin: "2px 0 0", fontVariantNumeric: "tabular-nums" }}>
@@ -484,7 +486,7 @@ function ProfileTab({ me }: { me: Me }) {
     window.location.assign("/app");
   }
   const rows: Array<[string, string]> = [
-    ["Name", me.name], ["Volunteer ID", me.code], ["Mobile", me.mobile], ["Department", me.department], ["Role", me.isLeader ? "Team leader" : "Volunteer"],
+    ["Name", me.name], ["Volunteer ID", me.code], ["Mobile", me.mobile], ["Department", me.department], ["Role", me.leadTitle ?? "Volunteer"],
   ];
   return (
     <>
@@ -497,7 +499,7 @@ function ProfileTab({ me }: { me: Me }) {
           </div>
         ))}
       </dl>
-      {me.leader && <><h2 style={h2}>Team leader</h2><LeaderRow leader={me.leader} /></>}
+      {me.leads.length > 0 && <><h2 style={h2}>Team leads</h2><div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{me.leads.map(l => <LeaderRow key={l.mobile} leader={l} />)}</div></>}
       <p style={{ fontSize: 12.5, color: C.textMuted, margin: "16px 0 0", lineHeight: 1.6 }}>Details wrong or forgot your PIN? Ask your coordinator.</p>
       <button onClick={signOut} disabled={leaving} className="va-link" style={{ ...panel, width: "100%", marginTop: 20, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: 13, color: C.red, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
         <LogOut size={16} /> {leaving ? "Signing out…" : "Sign out"}

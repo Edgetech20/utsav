@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getVolunteerByToken, VOL_COOKIE } from "@/lib/auth";
 import VolApp from "./VolApp";
+import { leadTitle } from "@/lib/volRoles";
 
 export const metadata: Metadata = { title: "Volunteer App", manifest: "/app.webmanifest" };
 export const viewport: Viewport = { themeColor: "#1a1a2e" };
@@ -20,12 +21,17 @@ export default async function AppPage() {
 
   const v = await db.volunteer.findUnique({ where: { id: user.volunteerId }, include: { department: true } });
   if (!v) return <VolApp event={event} />;
-  const leader = v.isLeader ? null : await db.volunteer.findFirst({ where: { departmentId: v.departmentId, isLeader: true }, select: { name: true, mobile: true } });
+  // the department's leads (Team Leader, Deputy, Assistant) other than me, for the call buttons
+  const leads = await db.volunteer.findMany({
+    where: { departmentId: v.departmentId, isLeader: true, id: { not: v.id } },
+    orderBy: { leadRank: "asc" }, select: { name: true, mobile: true, isLeader: true, leadRank: true },
+  });
 
   return (
     <VolApp event={event} me={{
       name: v.name, code: v.code, mobile: v.mobile, department: v.department.name,
-      isLeader: v.isLeader, leader,
+      isLeader: v.isLeader, leadTitle: leadTitle(v),
+      leads: leads.map(l => ({ name: l.name, mobile: l.mobile, title: leadTitle(l)! })),
       canGate: can(user, "parking", "gate"), // Gate tab = parking gate desk, built into the app
       canParking: can(user, "parking", "view"), // leaders see live lot occupancy on Home
       gateLotId: v.isLeader ? null : v.gateLotId, // posted by their leader → Gate "I am at" locked (leaders choose freely)

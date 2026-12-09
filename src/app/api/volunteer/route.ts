@@ -31,7 +31,7 @@ async function withCode<T>(deptCode: string, write: (code: string) => Promise<T>
 export async function GET(req: NextRequest) {
   const { err } = await guard(req, "view");
   if (err) return err;
-  const rows = await db.volunteer.findMany({ include: { department: true, gateLot: { select: { name: true } } }, orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { code: "asc" }] });
+  const rows = await db.volunteer.findMany({ include: { department: true, gateLot: { select: { name: true } } }, orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { leadRank: "asc" }, { code: "asc" }] });
   // Attach what they filled on the linked form (age, gender…) for display
   const ids = rows.flatMap(r => r.responseId ? [r.responseId] : []);
   const resps = ids.length ? await db.dynamicFormResponse.findMany({ where: { id: { in: ids } }, select: { id: true, data: true } }) : [];
@@ -82,7 +82,7 @@ export async function PUT(req: NextRequest) {
   const dept = departmentId && departmentId !== cur.departmentId ? await db.volDepartment.findUnique({ where: { id: departmentId } }) : null;
   const row = dept
     // a leader moved out stops leading the old department
-    ? await withCode(dept.code, code => db.volunteer.update({ where: { id }, data: { ...data, code, departmentId, isLeader: false }, include: { department: true } }))
+    ? await withCode(dept.code, code => db.volunteer.update({ where: { id }, data: { ...data, code, departmentId, isLeader: false, leadRank: null }, include: { department: true } }))
     : await db.volunteer.update({ where: { id }, data, include: { department: true } });
   await logChange(user.email, "update", `volunteer:${id}`, { code: row.code, name: row.name }, getIp(req));
   // New ID → tell them (PIN stays). No PIN yet → nothing to update, they get it with "Send PIN".
@@ -90,18 +90,22 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json(pub(row));
 }
 
-/** Set or clear team leader. One leader per department: setting one demotes the current one. */
+/** { id, leadRank: 1 | 2 | 3 | null } — set or clear a lead position (LEAD_ROLES). One person per position per
+ *  department: giving it to someone takes it from whoever had it. */
 export async function PATCH(req: NextRequest) {
   const { user, err } = await guard(req, "leader");
   if (err) return err;
-  const { id, isLeader } = await req.json();
+  const { id, leadRank } = await req.json();
+  const rank = [1, 2, 3].includes(Number(leadRank)) ? Number(leadRank) : null;
   const cur = await db.volunteer.findUnique({ where: { id } });
   if (!cur) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // rank 1 also matches leaders set before ranks existed (isLeader with no rank)
+  const holder = rank === 1 ? { OR: [{ leadRank: 1 }, { isLeader: true, leadRank: null }] } : { leadRank: rank };
   await db.$transaction([
-    ...(isLeader ? [db.volunteer.updateMany({ where: { departmentId: cur.departmentId, isLeader: true }, data: { isLeader: false } })] : []),
-    db.volunteer.update({ where: { id }, data: { isLeader: !!isLeader } }),
+    ...(rank ? [db.volunteer.updateMany({ where: { departmentId: cur.departmentId, id: { not: id }, ...holder }, data: { isLeader: false, leadRank: null } })] : []),
+    db.volunteer.update({ where: { id }, data: { isLeader: !!rank, leadRank: rank } }),
   ]);
-  await logChange(user.email, "update", `volunteer:${id}`, { code: cur.code, name: cur.name, isLeader: !!isLeader }, getIp(req));
+  await logChange(user.email, "update", `volunteer:${id}`, { code: cur.code, name: cur.name, leadRank: rank }, getIp(req));
   return NextResponse.json({ ok: true });
 }
 

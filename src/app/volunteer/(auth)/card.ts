@@ -1,5 +1,7 @@
 // Printable volunteer ID cards: portrait CR80 (54 × 86 mm), 9 per A4 sheet.
-export type CardVol = { code: string; name: string; mobile?: string; department: { name: string; cardBg?: string | null; cardText?: string | null; cardLayout?: string | null } };
+import { leadTitle } from "@/lib/volRoles";
+
+export type CardVol = { code: string; name: string; mobile?: string; isLeader?: boolean; leadRank?: number | null; department: { name: string; cardBg?: string | null; cardText?: string | null; cardLayout?: string | null } };
 export type CardOpts = { title?: string; titleSub?: string; size?: string }; // event title for the default design; size = CARD_SIZES key
 
 // Print sizes (setting vol_card_size). Each grid fits A4 inside 8 mm margins (194 × 281 mm).
@@ -44,6 +46,7 @@ function cardHTML(v: CardVol, o: CardOpts) {
     <div class="band"><div class="t">${esc([o.title, o.titleSub].filter(Boolean).join(" "))}</div><div class="v">VOLUNTEER</div></div>
     <div class="info">
       <div class="name">${esc(v.name)}</div>
+      ${v.isLeader ? `<div class="role">${esc(leadTitle({ isLeader: true, leadRank: v.leadRank }) ?? "")}</div>` : ""}
       <div class="dept">${esc(v.department.name)}</div>
       <div class="code">${esc(v.code)}</div>
     </div></div>`;
@@ -84,6 +87,7 @@ export function buildCardsHTML(vols: CardVol[], o: CardOpts, autoPrint = true) {
   .band .v { font-size: 8em; letter-spacing: 2.5px; margin-top: calc(3mm * var(--k)); color: #fff; }
   .info { position: absolute; left: calc(2mm * var(--k)); right: calc(2mm * var(--k)); bottom: calc(8mm * var(--k)); text-align: center; }
   .name { font-size: 12em; font-weight: 800; line-height: 1.15; }
+  .role { font-size: 7.5em; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: #9A7B45; margin-top: calc(0.8mm * var(--k)); }
   .dept { font-size: 8.5em; margin-top: calc(1.2mm * var(--k)); opacity: 0.85; }
   .code { font-size: 14em; font-weight: 800; letter-spacing: 1px; margin-top: calc(2.5mm * var(--k)); }
   ${autoPrint ? "" : `.sheet { display: block; padding: 4px; } /* preview: one card, no 3-column A4 grid */

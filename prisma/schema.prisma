@@ -387,7 +387,8 @@ model Volunteer {
   name         String
   mobile       String
   address      String?
-  isLeader     Boolean       @default(false) // team leader of its department (one per department, enforced in API)
+  isLeader     Boolean       @default(false) // has lead powers in its department (any of the 3 lead positions)
+  leadRank     Int? // 1 Team Leader, 2 Deputy Leader, 3 Assistant (LEAD_ROLES, one each per department); null + isLeader = Team Leader
   gateLotId    Int? // parking lot their team leader posted them at; their Gate "I am at" is locked to it
   gateLot      ParkLot?      @relation(fields: [gateLotId], references: [id], onDelete: SetNull)
   departmentId Int

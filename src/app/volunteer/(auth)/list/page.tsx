@@ -7,9 +7,10 @@ import { useToast } from "@/app/admin/dashboard/toast";
 import { useCampUser } from "@/app/camp/(auth)/CampNav";
 import { volCanEdit, volCanDelete, volCanLeader } from "../VolNav";
 import { printCards } from "../card";
+import { LEAD_ROLES, leadTitle } from "@/lib/volRoles";
 
 type Dept = { id: number; code: string; name: string; isActive: boolean };
-type Vol  = { id: number; code: string; name: string; mobile: string; address: string | null; isLeader: boolean; departmentId: number; department: Dept; answers: Record<string, unknown>;
+type Vol  = { id: number; code: string; name: string; mobile: string; address: string | null; isLeader: boolean; leadRank: number | null; departmentId: number; department: Dept; answers: Record<string, unknown>;
   hasPin: boolean; pinStatus: "pending" | "sent" | "failed" | null; lockedUntil: string | null;
   gateLot: { name: string } | null }; // parking gate their team leader posted them at
 type Pending = { responseId: number; name: string; mobile: string; address: string; department: string; departmentId: number | null; answers: Record<string, unknown> };
@@ -132,10 +133,11 @@ export default function VolunteerListPage() {
     load();
   }
 
-  async function setLeader(v: Vol) {
-    const res = await fetch("/api/volunteer", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: v.id, isLeader: !v.isLeader }) });
-    if (!res.ok) { toast("Failed to update team leader", "error"); return; }
-    toast(v.isLeader ? `${v.name} is no longer team leader` : `${v.name} is now team leader of ${v.department.name}`, "success");
+  // rank: 1..3 = LEAD_ROLES position, 0 = plain volunteer. Whoever held that position in the department loses it.
+  async function setLead(v: Vol, rank: number) {
+    const res = await fetch("/api/volunteer", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: v.id, leadRank: rank || null }) });
+    if (!res.ok) { toast("Failed to update lead position", "error"); return; }
+    toast(rank ? `${v.name} is now ${LEAD_ROLES[rank - 1]} of ${v.department.name}` : `${v.name} is now a volunteer`, "success");
     load();
   }
 
@@ -241,7 +243,7 @@ export default function VolunteerListPage() {
                   <span style={{ fontWeight: 600 }}>{v.name}</span>
                   {v.isLeader && (
                     <span style={{ marginLeft: 6, display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 20, fontSize: 10, fontWeight: 700, background: C.goldBg, color: C.gold, border: `1px solid ${C.goldBorder}`, whiteSpace: "nowrap", verticalAlign: "middle" }}>
-                      <Crown size={10} /> Leader
+                      <Crown size={10} /> {leadTitle(v)}
                     </span>
                   )}
                 </Td>
@@ -262,8 +264,14 @@ export default function VolunteerListPage() {
                     <Button variant="ghost" size="sm" icon={<Printer size={12} />} style={{ padding: "5px 8px" }} onClick={() => print([v])} title="Print ID card" />
                     {edit && <Button variant="ghost" size="sm" icon={<KeyRound size={12} />} style={{ padding: "5px 8px" }} disabled={pinBusy} onClick={() => sendPin([v])}
                       title={v.hasPin ? "Resend app PIN on WhatsApp" : "Send app PIN on WhatsApp"} aria-label={v.hasPin ? "Resend PIN" : "Send PIN"} />}
-                    {canLeader && <Button variant="ghost" size="sm" icon={<Crown size={12} />} style={{ padding: "5px 8px", color: v.isLeader ? C.gold : undefined }} onClick={() => setLeader(v)}
-                      title={v.isLeader ? "Remove as team leader" : `Make team leader of ${v.department.name}`} aria-label={v.isLeader ? "Remove as team leader" : "Make team leader"} />}
+                    {canLeader && (
+                      <select value={v.isLeader ? v.leadRank ?? 1 : 0} onChange={e => setLead(v, Number(e.target.value))}
+                        title={`Lead position in ${v.department.name}`} aria-label="Lead position"
+                        style={{ fontSize: 12, padding: "4px 6px", borderRadius: 8, border: `1px solid ${v.isLeader ? C.goldBorder : C.border}`, background: v.isLeader ? C.goldBg : "transparent", color: v.isLeader ? C.gold : C.textSub, cursor: "pointer" }}>
+                        <option value={0}>Volunteer</option>
+                        {LEAD_ROLES.map((r, i) => <option key={r} value={i + 1}>{r}</option>)}
+                      </select>
+                    )}
                     {edit && <Button variant="ghost" size="sm" icon={<Pencil size={12} />} style={{ padding: "5px 8px" }} onClick={() => openEdit(v)} title="Edit" />}
                     {canDel && <Button variant="ghost" size="sm" icon={<Trash2 size={12} />} style={{ padding: "5px 8px", color: C.red }} onClick={() => setDelId(v.id)} title="Delete" />}
                   </div>
