@@ -133,6 +133,7 @@ export default function Sidebar({ children, eventTitle, user }: {
     return (
       <Link
         href={href}
+        prefetch={false} // ~20 nav links each preloading = ~20 server renders per page view
         onClick={onClick}
         title={compact ? label : undefined}
         aria-label={compact ? label : undefined}

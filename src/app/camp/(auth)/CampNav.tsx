@@ -139,6 +139,7 @@ export default function CampNav({
     return (
       <Link
         href={link.href}
+        prefetch={false} // every nav link preloading = a server render each, per page view
         onClick={onClick}
         title={collapsed ? link.label : undefined}
         style={{
@@ -170,6 +171,7 @@ export default function CampNav({
       ? ({ link }: { link: NavLink }) => (
           <Link
             href={link.href}
+            prefetch={false}
             onClick={onClose}
             style={{
               display: "flex", alignItems: "center", gap: 9,

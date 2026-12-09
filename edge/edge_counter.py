@@ -21,6 +21,7 @@ if len(ARGS) < 2:
     sys.exit("usage: python edge_counter.py <site url> <key> [--show]")
 SITE, KEY = ARGS[0].rstrip("/"), ARGS[1]
 EVERY_S = 3
+IDLE_S = 30
 SNAP_S = float(os.environ.get("SURV_SNAPSHOT_S", 10))
 CONF = float(os.environ.get("SURV_CONFIDENCE", 0.35))  # calibration knob: lower finds more far/dark people, more false hits
 SHOW = "--show" in sys.argv
@@ -142,7 +143,8 @@ def main():
             if not down:
                 print("[surv] send failed:", e)
             down = True
-        time.sleep(max(0, EVERY_S - (time.time() - t0)))
+        # no camera yet: just check for new ones every 30 s (every 3 s was ~20 requests/min to the site for nothing)
+        time.sleep(max(0, (EVERY_S if streams else IDLE_S) - (time.time() - t0)))
 
 
 if __name__ == "__main__":
