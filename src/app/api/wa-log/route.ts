@@ -11,16 +11,14 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   if (!can(user, "whatsapp", "view")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const [logs, queue, leaders, settings] = await Promise.all([
+  const [logs, queue, leaders, sendNowRow] = await Promise.all([
     db.waLog.findMany({ orderBy: { sentAt: "desc" }, take: 500 }),
     db.waQueue.findMany({ where: { status: "pending" }, orderBy: { createdAt: "desc" } }),
     db.volunteer.findMany({ where: { isLeader: true }, select: { mobile: true, isLeader: true, leadRank: true } }),
-    db.setting.findMany({ where: { key: { in: ["wa_paused", "wa_send_now"] } } }),
+    db.setting.findUnique({ where: { key: "wa_send_now" } }),
   ]);
   const leadOf = new Map(leaders.map(l => [last10(l.mobile), leadTitle(l)]));
-  const map = Object.fromEntries(settings.map(s => [s.key, s.value]));
-  const paused = new Set(arr<string>(map.wa_paused));
-  const sendNow = new Set(arr<number>(map.wa_send_now));
+  const sendNow = new Set(arr<number>(sendNowRow?.value));
   // Team Leader / Deputy Leader / Assistant when a volunteer message went to one of the department leads
   const lead = (type: string, phone: string) => (type === "volunteer" && leadOf.get(last10(phone))) || null;
 
@@ -29,7 +27,7 @@ export async function GET(req: NextRequest) {
     return {
       id: q.id, type, name: q.recipientName, whatsapp: q.whatsapp, lead: lead(type, q.whatsapp),
       status: "pending" as const, error: null, sentAt: q.createdAt.toISOString(),
-      held: paused.has(type), sendNow: sendNow.has(q.id), // held = its type is stopped; sendNow = admin let this one through
+      sendNow: sendNow.has(q.id), // admin pressed "Send now"; the bot sends it at once
     };
   });
 

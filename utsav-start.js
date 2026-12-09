@@ -4,7 +4,7 @@
 try { require("dotenv").config(); } catch {}
 
 // ── Start WhatsApp bot inline (same process as Next.js) ───────────────────────
-const { start: startBot, logout: waLogout, nextSendAt: waNextAt, client: waClient } = require("./whatsapp-bot");
+const { start: startBot, logout: waLogout, nextSendAt: waNextAt, client: waClient, sendNow: waSendNow } = require("./whatsapp-bot");
 const { PrismaClient } = require("@prisma/client");
 
 globalThis.__waInline = true;
@@ -12,6 +12,7 @@ globalThis.__waClient = waClient;
 globalThis.__waStart  = startBot; // admin can trigger via /api/wa-start
 globalThis.__waLogout = waLogout; // /api/wa-logout
 globalThis.__waNextAt = waNextAt; // /api/wa-next countdown
+globalThis.__waSendNow = waSendNow; // /api/wa-pause POST: "Send now" from Logs
 
 // Auto-reconnect if session files exist on disk (survives deploys)
 (async () => {

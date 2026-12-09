@@ -41,7 +41,7 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json({ paused: [...cur] });
 }
 
-/** { id } — send one pending message even though its type is stopped. Still waits for the gap, cap and hours.
+/** { id } — send one pending message right away, skipping every WhatsApp setting (stop, gap, daily cap, hours).
  *  The bot reads the "wa_send_now" id list; ids no longer pending are pruned on each write. */
 export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
@@ -56,5 +56,6 @@ export async function POST(req: NextRequest) {
   const value = JSON.stringify(still.map(r => r.id));
   await db.setting.upsert({ where: { key: "wa_send_now" }, update: { value }, create: { key: "wa_send_now", value } });
   await logChange(user.email, "update", "setting:wa_send_now", { id }, getIp(req));
+  (globalThis as { __waSendNow?: () => void }).__waSendNow?.(); // bot runs in this process: send now, not on its next poll
   return NextResponse.json({ ok: true });
 }

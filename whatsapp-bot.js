@@ -124,14 +124,14 @@ async function sendQueue(client) {
   const cfg = await loadConfig();
   if (!isBusinessHours(cfg.wa_hours_from, cfg.wa_hours_to)) return;
 
-  // Message types an admin stopped on the WhatsApp page stay pending and send after they press Start
-  // ...except ones an admin picked with "Send now" in Logs (wa_send_now ids)
+  // Message types an admin stopped on the WhatsApp page stay pending and send after they press Start.
+  // "Send now" picks (wa_send_now) are left to sendNowQueue.
   const st = Object.fromEntries((await prisma.setting.findMany({ where: { key: { in: ["wa_paused", "wa_send_now"] } } })).map(r => [r.key, r.value]));
   let paused = [], sendNow = [];
   try { paused = JSON.parse(st.wa_paused || "[]"); } catch {}
   try { sendNow = JSON.parse(st.wa_send_now || "[]"); } catch {}
   const rows = await prisma.waQueue.findMany({
-    where: { status: "pending", ...(paused.length && { OR: [{ source: { notIn: paused } }, { id: { in: sendNow } }] }) },
+    where: { status: "pending", ...(paused.length && { source: { notIn: paused } }), ...(sendNow.length && { id: { notIn: sendNow } }) },
     orderBy: { createdAt: "asc" },
     take: 1,
   });
@@ -153,6 +153,37 @@ async function sendQueue(client) {
       console.error("[wa-bot] broadcast failed →", row.whatsapp, e.message);
     }
     await msgDelay(cfg.wa_interval_min, cfg.wa_interval_max);
+  }
+}
+
+// ── "Send now" (Logs) ─────────────────────────────────────────────────────────
+// Admin-picked messages skip every WhatsApp setting: stop, gap, daily cap, sending hours. Sent right away,
+// alongside the normal sender (they still count toward today's total).
+let nowSending = false;
+async function sendNowQueue(client) {
+  if (nowSending) return;
+  nowSending = true;
+  try {
+    let ids = [];
+    try { ids = JSON.parse((await prisma.setting.findUnique({ where: { key: "wa_send_now" } }))?.value || "[]"); } catch {}
+    if (!ids.length) return;
+    const rows = await prisma.waQueue.findMany({ where: { id: { in: ids }, status: "pending" }, orderBy: { createdAt: "asc" } });
+    for (const row of rows) {
+      try {
+        await client.sendMessage(chatId(row.whatsapp), row.message);
+        await prisma.waQueue.update({ where: { id: row.id }, data: { status: "sent", sentAt: new Date() } });
+        await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "sent" } });
+        console.log("[wa-bot] send-now sent →", row.whatsapp);
+      } catch (e) {
+        if (e.message?.includes("detached Frame")) continue; // stays picked, retried next poll
+        await prisma.waQueue.update({ where: { id: row.id }, data: { status: "failed", error: e.message } });
+        await prisma.waLog.create({ data: { type: row.source || "broadcast", name: row.recipientName, whatsapp: row.whatsapp, status: "failed", error: e.message } });
+        console.error("[wa-bot] send-now failed →", row.whatsapp, e.message);
+      }
+      daySends++; // counts toward today's cap for the normal sender, but is never blocked by it
+    }
+  } finally {
+    nowSending = false;
   }
 }
 
@@ -206,6 +237,7 @@ client.on("ready", () => {
   console.log("[wa-bot] ready — polling every 10s");
   seedDaySends().catch(e => console.error("[wa-bot] seedDaySends:", e.message));
   sendTick(client);
+  sendNowQueue(client).catch(e => console.error("[wa-bot]", e.message));
   if (pollTimer) return; // "ready" can fire again after a reconnect: keep one poller
   pollTimer = setInterval(() => {
     // heartbeat: the admin page treats a status row older than 30s as "Not running"
@@ -215,6 +247,7 @@ client.on("ready", () => {
       console.log("[wa-bot] heartbeat state:", st);
     }).catch(() => {});
     sendTick(client);
+    sendNowQueue(client).catch(e => console.error("[wa-bot]", e.message));
   }, 10_000);
 });
 
@@ -267,7 +300,9 @@ async function logout() {
 }
 
 // Export for use as a module (combined server mode)
-module.exports = { start, logout, client, nextSendAt: () => nextSendAt };
+// sendNow: the "Send now" API calls this so the message goes at once instead of on the next 10s poll
+const sendNow = () => client.info ? sendNowQueue(client).catch(e => console.error("[wa-bot]", e.message)) : undefined;
+module.exports = { start, logout, client, nextSendAt: () => nextSendAt, sendNow };
 
 // Auto-start only when run directly: node whatsapp-bot.js
 if (require.main === module) {

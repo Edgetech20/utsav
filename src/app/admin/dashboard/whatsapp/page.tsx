@@ -9,7 +9,7 @@ import { LEAD_ROLES } from "@/lib/volRoles";
 type WaStatus  = { status: string; qr?: string; updatedAt?: string };
 /** The bot rewrites the QR every ~20s while it waits; an older one is from a bot that has stopped and can't be scanned. */
 const qrLive = (wa: WaStatus) => wa.status === "qr" && !!wa.qr && !!wa.updatedAt && Date.now() - new Date(wa.updatedAt).getTime() < 90_000;
-type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null; lead?: string | null; held?: boolean; sendNow?: boolean };
+type Row       = { id: number; type: string; name: string; whatsapp: string; status: "sent" | "failed" | "pending"; sentAt: string; error?: string | null; lead?: string | null; sendNow?: boolean };
 /** module = a volunteer / accommodation / parking / surveillance message: always on, shows its placeholders and default */
 type Template  = { id: number; key: string; name: string; body: string; enabled: boolean; module?: boolean; desc?: string; vars?: string; def?: string };
 type Recipient = { name: string; mobile: string };
@@ -1227,12 +1227,12 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
     }
   }
 
-  // Its type is stopped: let just this one through (still waits for the gap, daily cap and sending hours)
+  // Send this one right away, skipping every WhatsApp setting (stop, gap, daily cap, sending hours)
   async function sendNow(r: Row) {
     setSN(r.id);
     try {
       const res = await fetch("/api/wa-pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id }) });
-      if (res.ok) { toast(`Will send next → ${r.name}`, "success"); onRefresh(); }
+      if (res.ok) { toast(`Sending now → ${r.name}`, "success"); onRefresh(); }
       else toast((await res.json().catch(() => ({}))).error ?? "Could not send", "error");
     } finally {
       setSN(null);
@@ -1302,8 +1302,8 @@ function LogsTab({ rows, loading, onRefresh }: { rows: Row[]; loading: boolean; 
                       Resend
                     </Button>
                   )}
-                  {r.status === "pending" && r.held && (r.sendNow
-                    ? <span style={{ fontSize: 11, color: C.textMuted, whiteSpace: "nowrap" }}>Sending next</span>
+                  {r.status === "pending" && (r.sendNow
+                    ? <span style={{ fontSize: 11, color: C.textMuted, whiteSpace: "nowrap" }}>Sending…</span>
                     : <Button variant="secondary" size="sm" icon={<Send size={11} />} loading={sendingNow === r.id} onClick={() => sendNow(r)}>Send now</Button>
                   )}
                 </Td>
