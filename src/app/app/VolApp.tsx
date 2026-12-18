@@ -47,10 +47,11 @@ type Me = {
   admin?: boolean;   // a super admin's ADM-xxx login: walkie-talkie only
 };
 
-export default function VolApp({ event, me }: { event: string; me?: Me }) {
+export default function VolApp({ event, me, version }: { event: string; me?: Me; version: string }) {
   return (
     <main style={{ minHeight: "100dvh", background: C.bg, display: "flex", justifyContent: "center", padding: "24px 16px", fontFamily: "system-ui, -apple-system, sans-serif" }}>
       <style>{CSS}</style>
+      <UpdateBar version={version} />
       <div style={{ width: "100%", maxWidth: 420 }}>
         <InstallGate event={event}>{me ? <AppShell event={event} me={me} /> : <Login event={event} />}</InstallGate>
       </div>
@@ -146,6 +147,32 @@ function AppShell({ event, me }: { event: string; me: Me }) {
   return me.canRadio ? <RadioProvider as="app">{shell}</RadioProvider> : shell;
 }
 
+/* ── Update: after a deploy, offer to load the new version ─────────────────────────────────── */
+
+function UpdateBar({ version }: { version: string }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (version === "dev") return; // next dev rebuilds on its own
+    const check = () => fetch("/api/app-version", { cache: "no-store" }).then(r => r.json())
+      .then(d => { if (d.v && d.v !== version) setReady(true); }).catch(() => {});
+    const t = setInterval(check, 3 * 60_000);
+    const back = () => { if (document.visibilityState === "visible") check(); }; // reopened from the home screen
+    document.addEventListener("visibilitychange", back);
+    check();
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); };
+  }, [version]);
+  if (!ready) return null;
+  return (
+    <div role="status" style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 70, display: "flex", justifyContent: "center", padding: "calc(8px + env(safe-area-inset-top)) 12px 8px", pointerEvents: "none" }}>
+      <div style={{ pointerEvents: "auto", width: "100%", maxWidth: 420, display: "flex", alignItems: "center", gap: 10, padding: "10px 10px 10px 14px", borderRadius: 14, background: C.navy, color: "#fff", boxShadow: "0 10px 30px -8px rgba(15,23,42,0.5)" }}>
+        <Download size={17} color={C.gold} style={{ flexShrink: 0 }} />
+        <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600 }}>A new version of the app is ready.</span>
+        <button onClick={() => location.reload()} className="va-btn" style={{ width: "auto", padding: "8px 14px", fontSize: 13, background: C.gold, color: C.navy }}>Update</button>
+      </div>
+    </div>
+  );
+}
+
 /* ── Install: /app is the only installable part of the site (manifest scope /app) ───────────── */
 
 type InstallEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
@@ -236,57 +263,77 @@ function InstallGate({ event, children }: { event: string; children: React.React
 type Perm = "granted" | "denied" | "prompt";
 const PERMS_KEY = "va_perms_asked";
 
-function PermissionSheet({ mic }: { mic: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [micState, setMicState] = useState<Perm>("prompt");
-  const [notif, setNotif] = useState<Perm>("prompt");
-  const hasNotif = typeof window !== "undefined" && "Notification" in window;
+/** Where to turn a blocked permission back on — for web apps it's the browser's site settings, not the phone's app list. */
+function unblockHelp() {
+  const ua = navigator.userAgent;
+  if (/iphone|ipad|ipod/i.test(ua)) return "Blocked. On iPhone: Settings → Safari → Microphone / Notifications → Allow, then reopen the app.";
+  if (/android/i.test(ua)) return `Blocked. Open Chrome → ⋮ → Settings → Site settings → Microphone (or Notifications) → ${location.host} → Allow.`;
+  return "Blocked. Click the icon left of the address bar → Site settings → Allow.";
+}
 
-  useEffect(() => {
-    if (!standalone() || localStorage.getItem(PERMS_KEY)) return; // only in the installed app, once
-    (async () => {
-      const n: Perm = "Notification" in window ? (Notification.permission === "default" ? "prompt" : Notification.permission) : "granted";
-      const m: Perm = !mic ? "granted"
-        : await navigator.permissions?.query({ name: "microphone" as PermissionName }).then(r => r.state as Perm).catch(() => "prompt" as Perm) ?? "prompt";
-      setNotif(n); setMicState(m);
-      if (n !== "granted" || m !== "granted") setOpen(true);
-    })();
-  }, [mic]);
+async function readPerms(mic: boolean): Promise<{ mic: Perm | "insecure"; notif: Perm | "none" }> {
+  const notif = "Notification" in window ? (Notification.permission === "default" ? "prompt" : Notification.permission) as Perm : "none";
+  if (!mic) return { mic: "granted", notif };
+  if (!navigator.mediaDevices?.getUserMedia) return { mic: "insecure", notif }; // http:// address: browsers remove the mic entirely
+  const m = await navigator.permissions?.query({ name: "microphone" as PermissionName }).then(r => r.state as Perm).catch(() => "prompt" as Perm) ?? "prompt";
+  return { mic: m, notif };
+}
 
-  if (!open) return null;
-  const close = () => { localStorage.setItem(PERMS_KEY, "1"); setOpen(false); };
+/** Microphone + notification status with Allow buttons. In the first-run sheet and on the Profile tab. */
+function PermissionList({ mic, onChange }: { mic: boolean; onChange?: (allGood: boolean) => void }) {
+  const [st, setSt] = useState<{ mic: Perm | "insecure"; notif: Perm | "none" } | null>(null);
+  useEffect(() => { readPerms(mic).then(setSt); }, [mic]);
+  useEffect(() => { if (st) onChange?.(st.mic === "granted" && (st.notif === "granted" || st.notif === "none")); }, [st, onChange]);
+  if (!st) return null;
+
   const askMic = () => navigator.mediaDevices.getUserMedia({ audio: true })
-    .then(s => { s.getTracks().forEach(t => t.stop()); setMicState("granted"); }).catch(() => setMicState("denied"));
-  const askNotif = () => Notification.requestPermission().then(p => setNotif(p === "default" ? "prompt" : p));
+    .then(s => { s.getTracks().forEach(t => t.stop()); setSt(x => x && { ...x, mic: "granted" }); })
+    .catch(e => setSt(x => x && { ...x, mic: (e as Error).name === "NotFoundError" ? "prompt" : "denied" }));
+  const askNotif = () => Notification.requestPermission().then(p => setSt(x => x && { ...x, notif: p === "default" ? "prompt" : p }));
 
-  const row = (Icon: typeof Mic, title: string, why: string, state: Perm, ask: () => void) => (
+  const row = (Icon: typeof Mic, title: string, why: string, state: Perm | "insecure", ask: () => void) => (
     <li style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0", borderTop: `1px solid ${C.border}` }}>
       <span style={{ width: 38, height: 38, borderRadius: 10, background: C.goldBg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={18} color={C.goldText} /></span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: C.text }}>{title}</span>
-        <span style={{ display: "block", fontSize: 12.5, color: state === "denied" ? C.red : C.textSub, lineHeight: 1.45 }}>
-          {state === "denied" ? "Blocked. Turn it on in your phone's Settings → Apps → Volunteer → Permissions." : why}
+        <span style={{ display: "block", fontSize: 12.5, color: state === "denied" || state === "insecure" ? C.red : C.textSub, lineHeight: 1.45 }}>
+          {state === "insecure" ? "Not available on this address. Open the app from its https:// link (the one in your WhatsApp message)."
+            : state === "denied" ? unblockHelp() : why}
         </span>
       </span>
       {state === "granted"
-        ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "#047857" }}><Check size={16} /> Allowed</span>
-        : state === "prompt" && <button onClick={ask} className="va-btn" style={{ width: "auto", padding: "8px 16px", fontSize: 13 }}>Allow</button>}
+        ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "#047857", flexShrink: 0 }}><Check size={16} /> Allowed</span>
+        : state === "prompt" && <button onClick={ask} className="va-btn" style={{ width: "auto", padding: "8px 16px", fontSize: 13, flexShrink: 0 }}>Allow</button>}
     </li>
   );
+  return (
+    <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+      {mic && row(Mic, "Microphone", "To talk on the walkie-talkie. Only used while you hold the talk button.", st.mic, askMic)}
+      {st.notif !== "none" && row(Bell, "Notifications", "To alert you when someone talks while the app is in the background.", st.notif, askNotif)}
+    </ul>
+  );
+}
 
-  const all = micState === "granted" && notif === "granted";
+/** First launch of the installed app: ask once. Later: Profile → App permissions. */
+function PermissionSheet({ mic }: { mic: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    if (!standalone() || localStorage.getItem(PERMS_KEY)) return;
+    readPerms(mic).then(p => { if (p.mic !== "granted" || p.notif === "prompt" || p.notif === "denied") setOpen(true); });
+  }, [mic]);
+  if (!open) return null;
+  const close = () => { localStorage.setItem(PERMS_KEY, "1"); setOpen(false); };
   return (
     <div className="va-sheet-bg">
       <div role="dialog" aria-modal="true" aria-labelledby="va-perm-title" className="va-sheet">
         <h2 id="va-perm-title" style={{ fontSize: 18, fontWeight: 800, color: C.text, margin: "10px 0 4px" }}>Allow what the app needs</h2>
         <p style={{ fontSize: 13, color: C.textSub, margin: "0 0 8px" }}>Your phone will ask you to confirm each one.</p>
-        <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {mic && row(Mic, "Microphone", "To talk on the walkie-talkie. Only used while you hold the talk button.", micState, askMic)}
-          {hasNotif && row(Bell, "Notifications", "To alert you when someone talks while the app is in the background.", notif, askNotif)}
-        </ul>
+        <PermissionList mic={mic} onChange={setAll} />
         <button onClick={close} className="va-btn" style={{ marginTop: 12, ...(all ? {} : { background: C.surface, color: C.text, border: `1px solid ${C.border}` }) }}>
           {all ? "Done" : "Not now"}
         </button>
+        {!all && <p style={{ fontSize: 12, color: C.textMuted, margin: "10px 0 0", textAlign: "center" }}>You can do this later in Profile → App permissions.</p>}
       </div>
     </div>
   );
@@ -674,6 +721,8 @@ function ProfileTab({ me }: { me: Me }) {
           </div>
         ))}
       </dl>
+      <h2 style={h2}>App permissions</h2>
+      <div style={{ ...panel, padding: "0 16px" }}><PermissionList mic={me.canRadio} /></div>
       {me.leads.length > 0 && <><h2 style={h2}>Team leads</h2><div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{me.leads.map(l => <LeaderRow key={l.mobile} leader={l} />)}</div></>}
       <p style={{ fontSize: 12.5, color: C.textMuted, margin: "16px 0 0", lineHeight: 1.6 }}>
         {me.admin ? "Forgot your PIN? Make a new one in the admin panel: Volunteers → Settings." : "Details wrong or forgot your PIN? Ask your coordinator."}

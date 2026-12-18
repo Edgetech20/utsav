@@ -338,6 +338,7 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
     const ch = sessionRef.current?.channels.find(c => c.id === id);
     if (!r || !id || !ch) return;
     if (ch.access !== "talk") { setNotice("You can listen on this channel but not talk."); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setNotice("The microphone only works on the app's https:// link. Open it from your WhatsApp message."); return; }
     if (mic === "denied" || mic === "missing") { setNotice(mic === "denied" ? "Microphone is blocked. Allow it in your browser's site settings, then try again." : "No microphone found on this device."); return; }
     if (recorder.current) return;
     releaseAsked.current = false;

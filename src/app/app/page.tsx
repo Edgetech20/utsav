@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { can, getVolunteerByToken, VOL_COOKIE } from "@/lib/auth";
 import VolApp from "./VolApp";
+import { buildId } from "@/lib/buildId";
 import { leadTitle } from "@/lib/volRoles";
 import { whoIs, radioSettings, radioOpen } from "@/lib/radio";
 
@@ -21,19 +22,19 @@ export default async function AppPage() {
   const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
   const event = [s.event_title, s.event_title_sub].filter(Boolean).join(" ") || "Volunteer";
 
-  if (!user) return <VolApp event={event} />;
+  if (!user) return <VolApp event={event} version={buildId()} />;
   const canRadio = radioOpen(await whoIs(user), await radioSettings());
 
   // A super admin's app login (ADM-xxx): walkie-talkie only, with full radio access — no admin-panel powers
   if (user.appAdmin) return (
-    <VolApp event={event} me={{
+    <VolApp event={event} version={buildId()} me={{
       name: user.name ?? "Super Admin", code: user.email.replace("volunteer:", ""), mobile: "", department: "All walkie-talkie channels",
       isLeader: true, leadTitle: "Super Admin", leads: [], canGate: false, canParking: false, gateLotId: null, canRadio, admin: true,
     }} />
   );
 
   const v = await db.volunteer.findUnique({ where: { id: user.volunteerId }, include: { department: true } });
-  if (!v) return <VolApp event={event} />;
+  if (!v) return <VolApp event={event} version={buildId()} />;
   // the department's leads (Team Leader, Deputy, Assistant) other than me, for the call buttons
   const leads = await db.volunteer.findMany({
     where: { departmentId: v.departmentId, isLeader: true, id: { not: v.id } },
@@ -41,7 +42,7 @@ export default async function AppPage() {
   });
 
   return (
-    <VolApp event={event} me={{
+    <VolApp event={event} version={buildId()} me={{
       name: v.name, code: v.code, mobile: v.mobile, department: v.department.name,
       isLeader: v.isLeader, leadTitle: leadTitle(v),
       leads: leads.map(l => ({ name: l.name, mobile: l.mobile, title: leadTitle(l)! })),
