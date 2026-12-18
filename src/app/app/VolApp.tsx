@@ -263,53 +263,84 @@ function InstallGate({ event, children }: { event: string; children: React.React
 type Perm = "granted" | "denied" | "prompt";
 const PERMS_KEY = "va_perms_asked";
 
-/** Where to turn a blocked permission back on — for web apps it's the browser's site settings, not the phone's app list. */
-function unblockHelp() {
+/** Where to turn a blocked permission back on (web apps: the browser's site settings, not the phone's app list). */
+function unblockSteps() {
   const ua = navigator.userAgent;
-  if (/iphone|ipad|ipod/i.test(ua)) return "Blocked. On iPhone: Settings → Safari → Microphone / Notifications → Allow, then reopen the app.";
-  if (/android/i.test(ua)) return `Blocked. Open Chrome → ⋮ → Settings → Site settings → Microphone (or Notifications) → ${location.host} → Allow.`;
-  return "Blocked. Click the icon left of the address bar → Site settings → Allow.";
+  if (/iphone|ipad|ipod/i.test(ua)) return "iPhone Settings → Safari → Microphone → Allow. Then close and reopen the app.";
+  if (/android/i.test(ua)) return `Chrome → ⋮ → Settings → Site settings → Microphone → ${location.host} → Allow. Then come back here.`;
+  return "Click the icon left of the address bar → Site settings → Microphone → Allow.";
 }
 
-async function readPerms(mic: boolean): Promise<{ mic: Perm | "insecure"; notif: Perm | "none" }> {
+type PermState = { mic: Perm | "insecure"; notif: Perm | "none" };
+async function readPerms(mic: boolean): Promise<PermState> {
+  if (!window.isSecureContext) return { mic: mic ? "insecure" : "granted", notif: "none" }; // http:// address: browsers turn both off
   const notif = "Notification" in window ? (Notification.permission === "default" ? "prompt" : Notification.permission) as Perm : "none";
   if (!mic) return { mic: "granted", notif };
-  if (!navigator.mediaDevices?.getUserMedia) return { mic: "insecure", notif }; // http:// address: browsers remove the mic entirely
   const m = await navigator.permissions?.query({ name: "microphone" as PermissionName }).then(r => r.state as Perm).catch(() => "prompt" as Perm) ?? "prompt";
   return { mic: m, notif };
 }
 
-/** Microphone + notification status with Allow buttons. In the first-run sheet and on the Profile tab. */
+/** Microphone (needed for the walkie-talkie) + notifications (optional), each one tap. In the first-run sheet and on Profile. */
 function PermissionList({ mic, onChange }: { mic: boolean; onChange?: (allGood: boolean) => void }) {
-  const [st, setSt] = useState<{ mic: Perm | "insecure"; notif: Perm | "none" } | null>(null);
-  useEffect(() => { readPerms(mic).then(setSt); }, [mic]);
-  useEffect(() => { if (st) onChange?.(st.mic === "granted" && (st.notif === "granted" || st.notif === "none")); }, [st, onChange]);
+  const [st, setSt] = useState<PermState | null>(null);
+  const [failed, setFailed] = useState(false); // the phone refused when tapped: show the fix
+  const [how, setHow] = useState(false);
+  useEffect(() => {
+    const read = () => readPerms(mic).then(setSt);
+    read();
+    const back = () => { if (document.visibilityState === "visible") read(); }; // back from the phone's settings
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [mic]);
+  useEffect(() => { if (st) onChange?.(st.mic === "granted"); }, [st, onChange]);
   if (!st) return null;
 
-  const askMic = () => navigator.mediaDevices.getUserMedia({ audio: true })
-    .then(s => { s.getTracks().forEach(t => t.stop()); setSt(x => x && { ...x, mic: "granted" }); })
-    .catch(e => setSt(x => x && { ...x, mic: (e as Error).name === "NotFoundError" ? "prompt" : "denied" }));
-  const askNotif = () => Notification.requestPermission().then(p => setSt(x => x && { ...x, notif: p === "default" ? "prompt" : p }));
-
-  const row = (Icon: typeof Mic, title: string, why: string, state: Perm | "insecure", ask: () => void) => (
-    <li style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0", borderTop: `1px solid ${C.border}` }}>
-      <span style={{ width: 38, height: 38, borderRadius: 10, background: C.goldBg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={18} color={C.goldText} /></span>
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: C.text }}>{title}</span>
-        <span style={{ display: "block", fontSize: 12.5, color: state === "denied" || state === "insecure" ? C.red : C.textSub, lineHeight: 1.45 }}>
-          {state === "insecure" ? "Not available on this address. Open the app from its https:// link (the one in your WhatsApp message)."
-            : state === "denied" ? unblockHelp() : why}
-        </span>
-      </span>
-      {state === "granted"
-        ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "#047857", flexShrink: 0 }}><Check size={16} /> Allowed</span>
-        : state === "prompt" && <button onClick={ask} className="va-btn" style={{ width: "auto", padding: "8px 16px", fontSize: 13, flexShrink: 0 }}>Allow</button>}
-    </li>
+  if (st.mic === "insecure") return (
+    <p style={{ margin: 0, padding: "14px 0", fontSize: 13.5, color: C.text, lineHeight: 1.5 }}>
+      The walkie-talkie microphone only works when the app is opened from its link in your WhatsApp message (starting with <strong>https://</strong>).
+    </p>
   );
+
+  // ask even if the browser says "denied": a tap is the only way to find out, and often it just works
+  const askMic = () => navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(s => { s.getTracks().forEach(t => t.stop()); setFailed(false); setSt(x => x && { ...x, mic: "granted" }); })
+    .catch(() => setFailed(true));
+  const askNotif = () => Notification.requestPermission().then(p => setSt(x => x && { ...x, notif: p === "default" ? "prompt" : p })).catch(() => {});
+  const allowed = <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "#047857", flexShrink: 0 }}><Check size={16} /> Allowed</span>;
+  const btn = (onClick: () => void) => <button onClick={onClick} className="va-btn" style={{ width: "auto", padding: "8px 16px", fontSize: 13, flexShrink: 0 }}>Allow</button>;
+  const icon = (I: typeof Mic) => <span style={{ width: 38, height: 38, borderRadius: 10, background: C.goldBg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><I size={18} color={C.goldText} /></span>;
+  const rowStyle: React.CSSProperties = { display: "flex", alignItems: "center", gap: 12, padding: "12px 0" };
+
   return (
     <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-      {mic && row(Mic, "Microphone", "To talk on the walkie-talkie. Only used while you hold the talk button.", st.mic, askMic)}
-      {st.notif !== "none" && row(Bell, "Notifications", "To alert you when someone talks while the app is in the background.", st.notif, askNotif)}
+      {mic && (
+        <li style={{ padding: 0 }}>
+          <div style={rowStyle}>
+            {icon(Mic)}
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: C.text }}>Microphone</span>
+              <span style={{ display: "block", fontSize: 12.5, color: failed ? C.red : C.textSub, lineHeight: 1.45 }}>
+                {failed ? <>Your phone said no. <button onClick={() => setHow(h => !h)} style={{ background: "none", border: "none", padding: 0, color: C.red, textDecoration: "underline", font: "inherit", cursor: "pointer" }}>How to fix</button></>
+                  : "Needed to talk on the walkie-talkie."}
+              </span>
+            </span>
+            {st.mic === "granted" ? allowed : btn(askMic)}
+          </div>
+          {failed && how && <p style={{ margin: "0 0 12px 50px", fontSize: 12.5, color: C.textSub, lineHeight: 1.5 }}>{unblockSteps()}</p>}
+        </li>
+      )}
+      {st.notif !== "none" && (
+        <li style={{ ...rowStyle, borderTop: mic ? `1px solid ${C.border}` : "none" }}>
+          {icon(Bell)}
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: C.text }}>Notifications <span style={{ fontWeight: 500, color: C.textMuted }}>· optional</span></span>
+            <span style={{ display: "block", fontSize: 12.5, color: C.textSub, lineHeight: 1.45 }}>
+              {st.notif === "denied" ? "Off. You'll still hear the walkie-talkie." : "Alerts when someone talks while the app is in the background."}
+            </span>
+          </span>
+          {st.notif === "granted" ? allowed : st.notif === "prompt" && btn(askNotif)}
+        </li>
+      )}
     </ul>
   );
 }
@@ -320,7 +351,7 @@ function PermissionSheet({ mic }: { mic: boolean }) {
   const [all, setAll] = useState(false);
   useEffect(() => {
     if (!standalone() || localStorage.getItem(PERMS_KEY)) return;
-    readPerms(mic).then(p => { if (p.mic !== "granted" || p.notif === "prompt" || p.notif === "denied") setOpen(true); });
+    readPerms(mic).then(p => { if ((p.mic !== "granted" && p.mic !== "insecure") || p.notif === "prompt") setOpen(true); });
   }, [mic]);
   if (!open) return null;
   const close = () => { localStorage.setItem(PERMS_KEY, "1"); setOpen(false); };

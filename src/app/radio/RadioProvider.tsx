@@ -60,6 +60,10 @@ function chirp(kind: "start" | "end" | "busy") {
   } catch { /* no audio output: chirps are a nicety */ }
 }
 
+const micBlocked = (as: "app" | "staff") => as === "app"
+  ? "Your phone blocked the microphone. In the app: Profile → App permissions → Allow."
+  : "Your browser blocked the microphone. Click the icon left of the address bar → Microphone → Allow, then try again.";
+
 function meta(p: Participant) {
   try { return JSON.parse(p.metadata || "{}") as { role?: string; department?: string | null }; } catch { return {}; }
 }
@@ -272,7 +276,7 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
     } catch (e) {
       const name = (e as Error).name;
       setMic(name === "NotAllowedError" ? "denied" : name === "NotFoundError" ? "missing" : "unknown");
-      setPtt("idle"); setNotice(name === "NotAllowedError" ? "Microphone access was denied. Allow it to talk." : "Couldn't start the microphone."); return;
+      setPtt("idle"); setNotice(name === "NotAllowedError" ? micBlocked(as) : "Couldn't start the microphone."); return;
     }
     if (releaseAsked.current) { stream.getTracks().forEach(t => t.stop()); setPtt("idle"); return; } // just a tap
     const rec = new MediaRecorder(stream), chunks: Blob[] = [], started = Date.now();
@@ -339,8 +343,8 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
     if (!r || !id || !ch) return;
     if (ch.access !== "talk") { setNotice("You can listen on this channel but not talk."); return; }
     if (!navigator.mediaDevices?.getUserMedia) { setNotice("The microphone only works on the app's https:// link. Open it from your WhatsApp message."); return; }
-    if (mic === "denied" || mic === "missing") { setNotice(mic === "denied" ? "Microphone is blocked. Allow it in your browser's site settings, then try again." : "No microphone found on this device."); return; }
-    if (recorder.current) return;
+    if (mic === "missing") { setNotice("No microphone found on this device."); return; }
+    if (recorder.current) return; // "denied" is still tried: the browser's answer can be stale, and a press is the real test
     releaseAsked.current = false;
     // my earlier messages are still waiting: this one joins the line behind them
     if (sending.current) { setPtt("recording"); return record(lastTalker.current ?? "your earlier message"); }
@@ -360,7 +364,7 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
     } catch (e) {
       const name = (e as Error).name;
       setMic(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" ? "missing" : "unknown");
-      setNotice(name === "NotAllowedError" ? "Microphone access was denied. Allow it in your browser's site settings to talk." : name === "NotFoundError" ? "No microphone found on this device." : "Couldn't start the microphone.");
+      setNotice(name === "NotAllowedError" ? micBlocked(as) : name === "NotFoundError" ? "No microphone found on this device." : "Couldn't start the microphone.");
       stopTalking(); return;
     }
     if (releaseAsked.current) { stopTalking(); return; }

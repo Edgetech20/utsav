@@ -63,7 +63,7 @@ function PttButton() {
   const ch = r.channel!;
   const held = useRef(false);
   const offline = r.status !== "connected";
-  const unavailable = offline || ch.access !== "talk" || r.mic === "denied" || r.mic === "missing";
+  const unavailable = offline || ch.access !== "talk" || r.mic === "missing"; // "denied" stays pressable: pressing retries
   const busy = !!r.talker && r.ptt === "idle";
   const tx = r.ptt === "transmitting", asking = r.ptt === "requesting";
   const rec = r.ptt === "recording", sendingMsg = r.ptt === "sending";
@@ -85,7 +85,7 @@ function PttButton() {
     return () => document.removeEventListener("visibilitychange", h);
   });
 
-  const label = offline ? "Offline" : ch.access !== "talk" ? "Listen only" : r.mic === "denied" ? "Mic blocked" : r.mic === "missing" ? "No mic"
+  const label = offline ? "Offline" : ch.access !== "talk" ? "Listen only" : r.mic === "missing" ? "No mic"
     : tx ? "Talking — release to stop" : rec ? "Recording — release to send" : sendingMsg ? "Playing your message" : asking ? "Getting channel…" : "Hold to talk";
   const live = tx || rec || sendingMsg;
   const bg = unavailable ? "#CBD5E1" : tx || sendingMsg ? C.red : rec ? C.orange : `linear-gradient(145deg,${C.navy},${C.navy2})`;
