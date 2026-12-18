@@ -202,7 +202,8 @@ export default function SystemPage() {
       {err && <p role="alert" style={{ margin: 0, padding: "10px 12px", borderRadius: 8, background: C.redBg, color: C.red, fontSize: 13 }}>{err}</p>}
       {!s ? (!err && <div style={{ display: "flex", justifyContent: "center", padding: 40 }}><Spinner size={22} /></div>) : (
         <>
-          {/* Live */}
+          {/* Live: whole server, since every site on it shares this CPU and memory */}
+          <p style={{ ...label, margin: "0 0 -4px" }}>Whole server</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 12 }}>
             <Tile name="CPU" value={`${Math.round(s.cpu)}%`} pct={s.cpu} detail={`${s.cores} cores`} />
             <Tile name="Load" value={s.load[0].toFixed(2)} pct={pctOf(s.load[0], s.cores)} detail={`5 min ${s.load[1].toFixed(2)} · 15 min ${s.load[2].toFixed(2)}`} />
@@ -288,7 +289,7 @@ export default function SystemPage() {
           {/* Processes */}
           <Card padding={0}>
             <p style={{ margin: 0, padding: "14px 18px", fontSize: 14, fontWeight: 700, color: C.text, borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>
-              <Activity size={15} color={C.gold} /> Top processes by CPU
+              <Activity size={15} color={C.gold} /> Utsav processes by CPU
             </p>
             {!s.linux ? <p style={{ margin: 0, padding: 18, fontSize: 13, color: C.textMuted }}>Process list is available on the Linux server only.</p> : (
               <div style={{ overflowX: "auto" }}>
@@ -301,7 +302,7 @@ export default function SystemPage() {
                           <span style={{ fontWeight: 600, color: C.text }}>{p.name}</span>
                           <span title={p.cmd} style={{ display: "block", fontSize: 11, color: C.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.cmd}</span>
                         </td>
-                        <td style={{ padding: "8px 18px", fontSize: 12, color: C.textSub, whiteSpace: "nowrap" }}>{s.groups.find(g => g.key === p.group)?.name ?? "Other"}</td>
+                        <td style={{ padding: "8px 18px", fontSize: 12, color: C.textSub, whiteSpace: "nowrap" }}>{s.groups.find(g => g.key === p.group)?.name}</td>
                         <td style={{ padding: "8px 18px", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: C.text }}>{p.cpu.toFixed(1)}%</td>
                         <td style={{ padding: "8px 18px", textAlign: "right", fontVariantNumeric: "tabular-nums", color: C.textSub }}>{bytes(p.rss)}</td>
                         <td style={{ padding: "8px 18px", textAlign: "right", fontVariantNumeric: "tabular-nums", color: C.textMuted }}>{p.pid}</td>
@@ -312,7 +313,7 @@ export default function SystemPage() {
               </div>
             )}
             <p style={{ margin: 0, padding: "10px 18px", fontSize: 11.5, color: C.textMuted, borderTop: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 6 }}>
-              <Cpu size={12} /> CPU per process is % of one core, like <code>top</code>: {s.cores} cores flat out = {s.cores * 100}%.
+              <Cpu size={12} /> Only utsav and what it launched, plus the shared database and web server. Other sites on this server are hidden. CPU is % of one core, like <code>top</code>: {s.cores} cores flat out = {s.cores * 100}%.
             </p>
           </Card>
         </>

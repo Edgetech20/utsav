@@ -9,14 +9,30 @@ const HZ = 100;          // Linux USER_HZ (clock ticks per second in /proc/*/sta
 const PAGE = 4096;
 const KEEP_DAYS = 7;
 
-/** Which part of the system a process belongs to — the "modules" on the System Load page. */
+/** The "modules" on the System Load page. app / wa / surv are utsav's own process tree (this server and what
+ *  it launched), so other sites on the same machine never count; db / web are shared services utsav depends on. */
 export const GROUPS = [
-  { key: "app",  name: "Web app",        test: (c: string) => /utsav-start|next-server/.test(c) },
-  { key: "wa",   name: "WhatsApp bot",   test: (c: string) => /wwebjs|chrom(e|ium)/i.test(c) },
-  { key: "surv", name: "People counter", test: (c: string) => /edge_counter\.py/.test(c) },
-  { key: "db",   name: "Database",       test: (c: string) => /mysqld|mariadbd/.test(c) },
-  { key: "web",  name: "Web server",     test: (c: string) => /nginx|apache2|caddy/.test(c) },
+  { key: "app",  name: "Web app",        own: true },
+  { key: "wa",   name: "WhatsApp bot",   own: true,  test: (c: string) => /wwebjs|chrom(e|ium)/i.test(c) },
+  { key: "surv", name: "People counter", own: true,  test: (c: string) => /edge_counter\.py/.test(c) },
+  { key: "db",   name: "Database (shared)",   own: false, test: (c: string) => /mysqld|mariadbd/.test(c) },
+  { key: "web",  name: "Web server (shared)", own: false, test: (c: string) => /nginx|apache2|caddy/.test(c) },
 ] as const;
+
+// utsav's pids: this process and every descendant (WhatsApp Chrome, its helpers, the people counter)
+function ownTree(table: Array<{ pid: number; ppid: number }>) {
+  const mine = new Set([process.pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const p of table) if (!mine.has(p.pid) && mine.has(p.ppid)) { mine.add(p.pid); grew = true; }
+  }
+  return mine;
+}
+
+function groupOf(p: { pid: number; cmd: string }, mine: Set<number>): string | null {
+  if (mine.has(p.pid)) return GROUPS.find(x => x.own && "test" in x && x.test(p.cmd))?.key ?? "app";
+  return GROUPS.find(x => !x.own && x.test(p.cmd))?.key ?? null; // null = another app, not shown
+}
 
 type Ticks = { at: number; cpuIdle: number; cpuTotal: number; net: { rx: number; tx: number }; procs: Map<number, number> };
 type Proc = { pid: number; name: string; cmd: string; cpu: number; rss: number; group: string | null };
@@ -49,7 +65,7 @@ async function procTable() {
     if (!stat) return null;
     const name = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
     const f = stat.slice(stat.lastIndexOf(")") + 2).split(" "); // f[0] = field 3 (state)
-    return { pid: Number(pid), name, cmd: cmdline.replace(/\0/g, " ").trim() || `[${name}]`, ticks: Number(f[11]) + Number(f[12]), rss: Number(f[21]) * PAGE };
+    return { pid: Number(pid), ppid: Number(f[1]), name, cmd: cmdline.replace(/\0/g, " ").trim() || `[${name}]`, ticks: Number(f[11]) + Number(f[12]), rss: Number(f[21]) * PAGE };
   }));
   return rows.filter(r => r !== null);
 }
@@ -84,11 +100,12 @@ async function takeSnapshot() {
   const cpu = dTotal > 0 ? Math.max(0, Math.min(100, (1 - (cur.cpuIdle - prev.cpuIdle) / dTotal) * 100)) : 0;
 
   // per-process CPU, % of ONE core (like top): 200 = two cores flat out
+  const mine = ownTree(cur.table);
   const procs: Proc[] = cur.table.map(p => {
     const before = prev.procs.get(p.pid);
     const pct = before === undefined ? 0 : ((p.ticks - before) / HZ) / secs * 100;
-    return { pid: p.pid, name: p.name, cmd: p.cmd.slice(0, 160), cpu: Math.max(0, pct), rss: p.rss, group: GROUPS.find(x => x.test(p.cmd))?.key ?? null };
-  });
+    return { pid: p.pid, name: p.name, cmd: p.cmd.slice(0, 160), cpu: Math.max(0, pct), rss: p.rss, group: groupOf(p, mine) };
+  }).filter(p => p.group !== null);
   const groups = GROUPS.map(x => {
     const mine = procs.filter(p => p.group === x.key);
     return { key: x.key, name: x.name, procs: mine.length, cpu: mine.reduce((a, p) => a + p.cpu, 0), rss: mine.reduce((a, p) => a + p.rss, 0) };
