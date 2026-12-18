@@ -1,61 +1,97 @@
 import { NextRequest, NextResponse } from "next/server";
-import os from "node:os";
-import v8 from "node:v8";
-import { statfs, readFile } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { db } from "@/lib/db";
-import { requirePerm } from "@/lib/auth";
+import { requirePerm, getIp } from "@/lib/auth";
+import { logChange } from "@/lib/changelog";
+import { snapshot, history, RANGES } from "@/lib/sysMetrics";
+import { survRunning, startSurvWorker, stopSurvWorker } from "@/lib/survWorker";
 
-const run = promisify(execFile);
+type WaGlobals = { __waStart?: () => Promise<void>; __waStop?: () => Promise<void>; __waRunning?: () => boolean };
+const wa = globalThis as unknown as WaGlobals;
 
-// CPU busy % over a short sample (os.cpus() times are cumulative since boot)
-async function cpuPct(ms = 300) {
-  const snap = () => os.cpus().reduce((a, c) => { const t = c.times; a.idle += t.idle; a.total += t.user + t.nice + t.sys + t.idle + t.irq; return a; }, { idle: 0, total: 0 });
-  const a = snap(); await new Promise(r => setTimeout(r, ms)); const b = snap();
-  const total = b.total - a.total;
-  return total > 0 ? Math.round((1 - (b.idle - a.idle) / total) * 100) : 0;
+// Heavy services this app runs that can be switched off for the day. Only these — never arbitrary PIDs,
+// one wrong click on mysqld / nginx / sshd would need SSH to undo.
+const SERVICES = {
+  wa: {
+    name: "WhatsApp bot", note: "Headless Chrome. Stopping keeps the login, no QR needed to start again. Queued messages wait.",
+    available: () => !!wa.__waStop, running: () => !!wa.__waRunning?.(),
+    start: () => wa.__waStart?.(), stop: () => wa.__waStop?.(),
+  },
+  surv: {
+    name: "People counter", note: "Surveillance camera counting (Python + YOLO). Stopping freezes zone counts.",
+    available: () => process.env.SURV_WORKER !== "off", running: survRunning,
+    start: async () => startSurvWorker(), stop: async () => stopSurvWorker(),
+  },
+} as const;
+type Key = keyof typeof SERVICES;
+const flag = (k: Key) => `svc_${k}_stopped`;
+
+// Last internet speed test, shared by every viewer; one run at a time
+type Speed = { at: string; pingMs: number; downMbps: number; upMbps: number } | { at: string; error: string };
+const sg = globalThis as unknown as { sysSpeed?: Speed; sysSpeedRunning?: boolean };
+
+async function speedTest(): Promise<Speed> {
+  const at = new Date().toISOString();
+  try {
+    const base = "https://speed.cloudflare.com";
+    const pings: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const t = performance.now();
+      await fetch(`${base}/__down?bytes=0`, { cache: "no-store", signal: AbortSignal.timeout(5000) }).then(r => r.arrayBuffer());
+      pings.push(performance.now() - t);
+    }
+    const down = 25_000_000, up = 10_000_000;
+    let t = performance.now();
+    const got = (await fetch(`${base}/__down?bytes=${down}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) }).then(r => r.arrayBuffer())).byteLength;
+    const downMbps = got * 8 / ((performance.now() - t) / 1000) / 1e6;
+    t = performance.now();
+    await fetch(`${base}/__up`, { method: "POST", body: new Uint8Array(up), signal: AbortSignal.timeout(30_000) }).then(r => r.arrayBuffer());
+    const upMbps = up * 8 / ((performance.now() - t) / 1000) / 1e6;
+    return { at, pingMs: Math.min(...pings.slice(1)), downMbps, upMbps }; // first ping pays for DNS + TLS
+  } catch (e) {
+    return { at, error: (e as Error).name === "TimeoutError" ? "Timed out — the connection is very slow or blocked" : (e as Error).message };
+  }
 }
 
-// Linux: MemAvailable counts reclaimable cache (os.freemem doesn't), plus swap. Elsewhere: os numbers, no swap.
-async function memory() {
-  const info = await readFile("/proc/meminfo", "utf8").catch(() => "");
-  const kb = (k: string) => Number(info.match(new RegExp(`^${k}:\\s+(\\d+)`, "m"))?.[1] ?? NaN) * 1024;
-  const total = os.totalmem();
-  const avail = Number.isNaN(kb("MemAvailable")) ? os.freemem() : kb("MemAvailable");
-  const swapTotal = kb("SwapTotal"), swapFree = kb("SwapFree");
-  return { total, used: total - avail, swapTotal: swapTotal || 0, swapUsed: swapTotal ? swapTotal - swapFree : 0 };
-}
-
-// Top processes by CPU — shows WhatsApp bot's Chrome, MySQL, nginx, other sites. Linux only.
-async function topProcs() {
-  if (process.platform !== "linux") return [];
-  const { stdout } = await run("ps", ["-eo", "pid,%cpu,%mem,rss,comm,args", "--sort=-%cpu", "--no-headers"], { timeout: 3000 }).catch(() => ({ stdout: "" }));
-  return stdout.trim().split("\n").filter(Boolean).slice(0, 8).map(l => {
-    const [pid, cpu, mem, rss, comm, ...args] = l.trim().split(/\s+/);
-    return { pid: Number(pid), cpu: Number(cpu), mem: Number(mem), rss: Number(rss) * 1024, name: comm, cmd: args.join(" ").slice(0, 120) };
-  });
-}
-
-/** Server health for the admin dashboard. Super admin (or a role with "system" permission). */
+/** ?range=1h|6h|24h|7d → live snapshot, history and service states. Super admin (or a role with "system"). */
 export async function GET(req: NextRequest) {
   const { err } = await requirePerm(req, "system", "view");
   if (err) return err;
+  const sp = new URL(req.url).searchParams;
+  const r = sp.get("range");
+  const range = (r && r in RANGES ? r : "1h") as keyof typeof RANGES;
+  // &hist=0 → live numbers only (the page polls those every 10 s, history once a minute)
+  const [snap, hist] = await Promise.all([snapshot(), sp.get("hist") === "0" ? null : history(range)]);
+  const services = (Object.keys(SERVICES) as Key[]).map(k => ({
+    key: k, name: SERVICES[k].name, note: SERVICES[k].note,
+    available: SERVICES[k].available(), running: SERVICES[k].running(),
+    group: snap.groups.find(gr => gr.key === k) ?? null,
+  }));
+  return NextResponse.json({ ...snap, range, history: hist, services, speed: sg.sysSpeed ?? null, speedRunning: !!sg.sysSpeedRunning },
+    { headers: { "Cache-Control": "no-store" } });
+}
 
-  const t0 = Date.now();
-  const dbMs = await db.$queryRaw`SELECT 1`.then(() => Date.now() - t0, () => null);
-  const [cpu, mem, disk, procs] = await Promise.all([
-    cpuPct(), memory(),
-    statfs("/").then(s => ({ total: s.blocks * s.bsize, used: (s.blocks - s.bavail) * s.bsize })).catch(() => null),
-    topProcs(),
-  ]);
-  const pm = process.memoryUsage();
+/** { service: "wa" | "surv", action: "start" | "stop" } or { speedtest: true }. */
+export async function POST(req: NextRequest) {
+  const { user, err } = await requirePerm(req, "system", "manage");
+  if (err) return err;
+  const body = await req.json().catch(() => ({}));
 
-  return NextResponse.json({
-    at: new Date().toISOString(),
-    host: os.hostname(), cores: os.cpus().length, uptime: os.uptime(),
-    cpu, load: os.loadavg(), mem, disk, dbMs,
-    app: { rss: pm.rss, heapUsed: pm.heapUsed, heapLimit: v8.getHeapStatistics().heap_size_limit, uptime: process.uptime() },
-    procs,
-  }, { headers: { "Cache-Control": "no-store" } });
+  if (body.speedtest) {
+    if (sg.sysSpeedRunning) return NextResponse.json({ error: "A speed test is already running" }, { status: 409 });
+    sg.sysSpeedRunning = true;
+    try { sg.sysSpeed = await speedTest(); } finally { sg.sysSpeedRunning = false; }
+    return NextResponse.json(sg.sysSpeed);
+  }
+
+  const key = body.service as Key, action = body.action;
+  const svc = SERVICES[key];
+  if (!svc || !["start", "stop"].includes(action)) return NextResponse.json({ error: "Unknown service or action" }, { status: 400 });
+  if (!svc.available()) return NextResponse.json({ error: `${svc.name} isn't running under this server (dev mode or disabled)` }, { status: 503 });
+
+  // remember "stopped" so restarts and deploys keep it off until started here
+  if (action === "stop") await db.setting.upsert({ where: { key: flag(key) }, create: { key: flag(key), value: "1" }, update: { value: "1" } });
+  else await db.setting.deleteMany({ where: { key: flag(key) } });
+  await (action === "stop" ? svc.stop() : svc.start());
+  await logChange(user.email, "update", `service:${key}`, { action }, getIp(req));
+  return NextResponse.json({ ok: true, running: svc.running() });
 }

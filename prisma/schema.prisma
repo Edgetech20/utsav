@@ -200,6 +200,24 @@ model WaTemplate {
   updatedAt DateTime @updatedAt
 }
 
+// System Load history: one row a minute, kept 7 days (src/lib/sysMetrics.ts). CPU columns per group are % of one core.
+model SysSample {
+  at      DateTime @id
+  cpu     Float
+  load1   Float
+  mem     Float
+  swap    Float
+  disk    Float
+  heap    Float
+  netRx   Float // bytes/s
+  netTx   Float
+  dbMs    Int?
+  appCpu  Float
+  waCpu   Float
+  survCpu Float
+  dbCpu   Float
+}
+
 model Setting {
   key       String   @id
   value     String   @db.Text

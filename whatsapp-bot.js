@@ -299,10 +299,23 @@ async function logout() {
   console.log("[wa-bot] logged out, session cleared");
 }
 
+// System Load "Stop": close the browser to free CPU/RAM but KEEP the saved session, so Start reconnects with no QR.
+async function stop() {
+  if (!botStarted) return;
+  loggingOut = true; // the "disconnected" handler must not exit the process
+  clearInterval(pollTimer); pollTimer = null;
+  try { await client.destroy(); } catch (e) { console.log("[wa-bot] stop:", e.message); }
+  lastQr = null;
+  botStarted = false;
+  loggingOut = false;
+  await setStatus("stopped").catch(() => {});
+  console.log("[wa-bot] stopped (session kept)");
+}
+
 // Export for use as a module (combined server mode)
 // sendNow: the "Send now" API calls this so the message goes at once instead of on the next 10s poll
 const sendNow = () => client.info ? sendNowQueue(client).catch(e => console.error("[wa-bot]", e.message)) : undefined;
-module.exports = { start, logout, client, nextSendAt: () => nextSendAt, sendNow };
+module.exports = { start, stop, running: () => botStarted, logout, client, nextSendAt: () => nextSendAt, sendNow };
 
 // Auto-start only when run directly: node whatsapp-bot.js
 if (require.main === module) {
