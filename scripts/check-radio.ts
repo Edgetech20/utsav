@@ -70,4 +70,7 @@ assert.equal(canManageRadio(null), false);
   releaseFloor(99, boss);
 }
 
+// The site header must let our own pages use the microphone, or Chrome refuses with no prompt at all
+import("node:fs").then(fs => assert.match(fs.readFileSync("next.config.ts", "utf8"), /microphone=\(self\)/, "next.config.ts Permissions-Policy blocks the microphone"));
+
 console.log("radio access rules: all checks passed");
