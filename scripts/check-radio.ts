@@ -76,5 +76,7 @@ import("node:fs").then(fs => assert.match(fs.readFileSync("next.config.ts", "utf
 import("node:fs").then(fs => assert.match(fs.readFileSync("src/app/radio/RadioProvider.tsx", "utf8"), /track\.attach\(\)/, "RadioProvider never attaches remote audio"));
 // minimized app: new <audio> elements don't start on Android, Web Audio does
 import("node:fs").then(fs => assert.match(fs.readFileSync("src/app/radio/RadioProvider.tsx", "utf8"), /webAudioMix: \{ audioContext: actx \}/, "RadioProvider must mix voices through Web Audio (background playback)"));
+// keep-alive clip under 5 s gets no media notification on Android → minimized app is paused
+import("node:fs").then(fs => assert.match(fs.readFileSync("src/app/radio/RadioProvider.tsx", "utf8"), /const n = 8000 \* (\d{2,}|[5-9])\b/, "silent keep-alive clip must be ≥ 5 s"));
 
 console.log("radio access rules: all checks passed");

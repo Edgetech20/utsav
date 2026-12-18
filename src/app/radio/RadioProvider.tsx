@@ -33,9 +33,10 @@ type Radio = {
 const Ctx = createContext<Radio | null>(null);
 export const useRadio = () => useContext(Ctx);
 
-// 1 s of silence (8 kHz, 8-bit), looped while connected: keeps the phone's audio session — and so the tab — alive in the background
+// 10 s of silence (8 kHz, 8-bit), looped while connected: keeps the phone's audio session — and so the app — alive in the background.
+// Must be ≥ 5 s: Android Chrome treats shorter clips as sound effects (no media notification), then pauses the minimized app.
 function silentWav() {
-  const n = 8000, b = new DataView(new ArrayBuffer(44 + n));
+  const n = 8000 * 10, b = new DataView(new ArrayBuffer(44 + n));
   const str = (o: number, t: string) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
   str(0, "RIFF"); b.setUint32(4, 36 + n, true); str(8, "WAVE"); str(12, "fmt ");
   b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true);
