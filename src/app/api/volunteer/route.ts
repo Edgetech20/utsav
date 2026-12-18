@@ -31,7 +31,15 @@ async function withCode<T>(deptCode: string, write: (code: string) => Promise<T>
 export async function GET(req: NextRequest) {
   const { err } = await guard(req, "view");
   if (err) return err;
-  const rows = await db.volunteer.findMany({ include: { department: true, gateLot: { select: { name: true } } }, orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { leadRank: "asc" }, { code: "asc" }] });
+  // ?gateLots=1 → lots a parking volunteer can be posted at (same filter as the leader's picker in the app)
+  if (new URL(req.url).searchParams.get("gateLots"))
+    return NextResponse.json(await db.parkLot.findMany({ where: { isActive: true, tracking: true }, select: { id: true, name: true }, orderBy: [{ order: "asc" }, { id: "asc" }] }));
+  const [rows, parkDepts] = await Promise.all([
+    db.volunteer.findMany({ include: { department: true, gateLot: { select: { name: true } } }, orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { leadRank: "asc" }, { code: "asc" }] }),
+    // parking departments = their app role grants any parking permission
+    db.volDepartment.findMany({ where: { role: { permissions: { some: { perm: { startsWith: "parking:" } } } } }, select: { id: true } }),
+  ]);
+  const parking = new Set(parkDepts.map(d => d.id));
   // Attach what they filled on the linked form (age, gender…) for display
   const ids = rows.flatMap(r => r.responseId ? [r.responseId] : []);
   const resps = ids.length ? await db.dynamicFormResponse.findMany({ where: { id: { in: ids } }, select: { id: true, data: true } }) : [];
@@ -42,6 +50,7 @@ export async function GET(req: NextRequest) {
   const waStatus = new Map(was.map(w => [w.id, w.status]));
   return NextResponse.json(rows.map(r => ({
     ...pub(r),
+    parkingDept: parking.has(r.departmentId),
     answers: (r.responseId && answers.get(r.responseId)) || {},
     pinStatus: r.pinWaId ? waStatus.get(r.pinWaId) ?? "pending" : null, // pending | sent | failed | null (never sent)
   })));
@@ -70,10 +79,14 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const { user, err } = await guard(req, "edit");
   if (err) return err;
-  const { id, name, mobile, address, departmentId } = await req.json();
+  const { id, name, mobile, address, departmentId, gateLotId } = await req.json();
   const cur = await db.volunteer.findUnique({ where: { id } });
   if (!cur) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const lotId = gateLotId ? Number(gateLotId) : null;
+  if (lotId && !(await db.parkLot.findFirst({ where: { id: lotId, isActive: true } })))
+    return NextResponse.json({ error: "Lot not found" }, { status: 400 });
   const data = {
+    ...(gateLotId !== undefined && { gateLotId: lotId }),
     ...(name !== undefined && { name: name.trim() }),
     ...(mobile !== undefined && { mobile: mobile.trim() }),
     ...(address !== undefined && { address: address?.trim() || null }),
@@ -82,7 +95,7 @@ export async function PUT(req: NextRequest) {
   const dept = departmentId && departmentId !== cur.departmentId ? await db.volDepartment.findUnique({ where: { id: departmentId } }) : null;
   const row = dept
     // a leader moved out stops leading the old department
-    ? await withCode(dept.code, code => db.volunteer.update({ where: { id }, data: { ...data, code, departmentId, isLeader: false, leadRank: null }, include: { department: true } }))
+    ? await withCode(dept.code, code => db.volunteer.update({ where: { id }, data: { ...data, code, departmentId, isLeader: false, leadRank: null, gateLotId: null }, include: { department: true } }))
     : await db.volunteer.update({ where: { id }, data, include: { department: true } });
   await logChange(user.email, "update", `volunteer:${id}`, { code: row.code, name: row.name }, getIp(req));
   // New ID → tell them (PIN stays). No PIN yet → nothing to update, they get it with "Send PIN".

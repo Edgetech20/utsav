@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { LogIn, LogOut, Undo2, ConciergeBell, Printer } from "lucide-react";
 import { C, Card, Button, Search, Spinner, Empty } from "@/app/admin/dashboard/ui";
 import { useToast } from "@/app/admin/dashboard/toast";
-import { api, groupText, roomText, printSlips, StatusBadge, type AccRequest } from "../shared";
+import { api, groupText, roomText, printSlips, StatusBadge, tokenText, type AccRequest } from "../shared";
 
 type Tab = "expected" | "in" | "out";
 /** Now, as a datetime-local value in the browser's time zone. */
@@ -62,7 +62,7 @@ export default function DeskPage() {
         </div>
       </div>
 
-      <Search value={q} onChange={e => setQ(e.target.value)} placeholder="Name, mobile or place…" width="100%" autoFocus style={{ padding: "12px 14px 12px 34px", fontSize: 15 }} />
+      <Search value={q} onChange={e => setQ(e.target.value)} placeholder="Token, name, mobile or place…" width="100%" autoFocus style={{ padding: "12px 14px 12px 34px", fontSize: 15 }} />
       <div style={{ display: "flex", gap: 8 }}>{tabBtn("expected", "Not arrived")}{tabBtn("in", "Checked in")}{tabBtn("out", "Checked out")}</div>
 
       {all === null ? (
@@ -73,6 +73,7 @@ export default function DeskPage() {
         <Card key={r.id} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" as const, padding: 16 }}>
           <div style={{ flex: "1 1 220px", minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" as const }}>
+              <span style={{ fontSize: 12, fontWeight: 800, color: C.gold, background: C.goldBg, border: `1px solid ${C.goldBorder}`, borderRadius: 6, padding: "1px 7px", fontVariantNumeric: "tabular-nums" }}>{tokenText(r.id)}</span>
               <span style={{ fontSize: 15, fontWeight: 700, color: C.text }}>{r.name}</span>
               <StatusBadge s={r.status} />
             </div>

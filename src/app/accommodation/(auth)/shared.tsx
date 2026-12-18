@@ -43,6 +43,9 @@ export function roomText(a: Allotment[]) {
   return a.map(x => `${x.room.building.name} · ${x.room.name}${a.length > 1 ? ` (${x.beds})` : ""}`).join(", ");
 }
 
+/** Desk token — the request id, so it's stable and unique: "T-012". */
+export const tokenText = (id: number) => `T-${String(id).padStart(3, "0")}`;
+
 const esc = (v: string) => v.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** Printable allotment slips — one per request, A6-ish, several per page. */
@@ -52,7 +55,7 @@ export function printSlips(reqs: AccRequest[], eventTitle: string) {
   const slip = (r: AccRequest) => {
     const b = r.allotments[0]?.room.building;
     return `<div class="slip">
-      <div class="ev">${esc(eventTitle)} · Accommodation</div>
+      <div class="ev">${esc(eventTitle)} · Accommodation<span class="tok">${tokenText(r.id)}</span></div>
       <div class="name">${esc(r.name)}</div>
       <div class="meta">${esc(r.mobile)}${r.comingFrom ? " · " + esc(r.comingFrom) : ""}</div>
       <div class="meta">${esc(groupText(r))}</div>
@@ -66,7 +69,8 @@ export function printSlips(reqs: AccRequest[], eventTitle: string) {
     *{box-sizing:border-box;margin:0;padding:0} body{font-family:system-ui,sans-serif;color:#0F172A;padding:12mm}
     .grid{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
     .slip{border:1.5px dashed #94A3B8;border-radius:8px;padding:14px 16px;break-inside:avoid}
-    .ev{font-size:10px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+    .ev{font-size:10px;font-weight:700;color:#64748B;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
+    .tok{font-size:14px;font-weight:900;color:#0F172A;letter-spacing:.04em}
     .name{font-size:17px;font-weight:800} .meta{font-size:12px;color:#475569;margin-top:3px}
     .room{font-size:30px;font-weight:900;margin-top:12px;letter-spacing:1px} .bld{font-size:14px;font-weight:700;color:#0F172A}
   </style></head><body><div class="grid">${reqs.map(slip).join("")}</div></body></html>`);

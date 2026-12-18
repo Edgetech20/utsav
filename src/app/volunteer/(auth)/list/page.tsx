@@ -12,7 +12,7 @@ import { LEAD_ROLES, leadTitle } from "@/lib/volRoles";
 type Dept = { id: number; code: string; name: string; isActive: boolean };
 type Vol  = { id: number; code: string; name: string; mobile: string; address: string | null; isLeader: boolean; leadRank: number | null; departmentId: number; department: Dept; answers: Record<string, unknown>;
   hasPin: boolean; pinStatus: "pending" | "sent" | "failed" | null; lockedUntil: string | null;
-  gateLot: { name: string } | null }; // parking gate their team leader posted them at
+  gateLotId: number | null; gateLot: { name: string } | null; parkingDept: boolean }; // gate they're posted at (by team leader or here)
 type Pending = { responseId: number; name: string; mobile: string; address: string; department: string; departmentId: number | null; answers: Record<string, unknown> };
 
 // Linked-form answer whose label is a whole word match ("Village" must not match "age")
@@ -63,10 +63,13 @@ export default function VolunteerListPage() {
   const [impQ, setImpQ] = useState("");
   const [impSel, setImpSel] = useState<Set<number>>(new Set());
   const [busyResp, setBusyResp] = useState<number | null>(null);
+  const [gateLots, setGateLots] = useState<Array<{ id: number; name: string }>>([]);
 
   async function load() {
     const [v, d] = await Promise.all([fetch("/api/volunteer").then(r => r.json()), fetch("/api/volunteer/departments").then(r => r.json())]);
     setVols(Array.isArray(v) ? v : []);
+    if (edit && Array.isArray(v) && v.some((x: Vol) => x.parkingDept))
+      fetch("/api/volunteer?gateLots=1").then(r => r.json()).then(l => Array.isArray(l) && setGateLots(l)).catch(() => {});
     setDepts(Array.isArray(d) ? d : []);
     setLoading(false);
   }
@@ -134,6 +137,13 @@ export default function VolunteerListPage() {
   }
 
   // rank: 1..3 = LEAD_ROLES position, 0 = plain volunteer. Whoever held that position in the department loses it.
+  async function setGate(v: Vol, gateLotId: number | null) {
+    const res = await fetch("/api/volunteer", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: v.id, gateLotId }) });
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).error ?? "Failed to assign gate", "error"); return; }
+    toast(gateLotId ? `${v.name} posted at ${gateLots.find(l => l.id === gateLotId)?.name ?? "gate"}` : `${v.name} removed from gate`, "success");
+    load();
+  }
+
   async function setLead(v: Vol, rank: number) {
     const res = await fetch("/api/volunteer", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: v.id, leadRank: rank || null }) });
     if (!res.ok) { toast("Failed to update lead position", "error"); return; }
@@ -252,8 +262,15 @@ export default function VolunteerListPage() {
                 <Td><span style={{ fontFamily: "monospace", fontSize: 12, color: C.textSub }}>{v.mobile}</span></Td>
                 <Td>
                   <span style={{ display: "block", fontSize: 12, color: C.textSub }}>{v.department.name}</span>
-                  {v.gateLot && (
-                    <span title="Gate assigned by team leader" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, padding: "2px 8px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: C.goldBg, color: "#9A7B45", whiteSpace: "nowrap" }}>
+                  {edit && v.parkingDept && !v.isLeader && gateLots.length > 0 ? (
+                    <select value={v.gateLotId ?? 0} onChange={e => setGate(v, Number(e.target.value) || null)}
+                      title="Gate this volunteer is posted at — their Gate tab is locked to it" aria-label={`Gate for ${v.name}`}
+                      style={{ marginTop: 4, fontSize: 11, padding: "2px 6px", borderRadius: 20, border: `1px solid ${v.gateLotId ? C.goldBorder : C.border}`, background: v.gateLotId ? C.goldBg : "transparent", color: v.gateLotId ? "#9A7B45" : C.textSub, cursor: "pointer", maxWidth: 160 }}>
+                      <option value={0}>No gate</option>
+                      {gateLots.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                  ) : v.gateLot && (
+                    <span title="Parking gate this volunteer is posted at" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, padding: "2px 8px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: C.goldBg, color: "#9A7B45", whiteSpace: "nowrap" }}>
                       <DoorOpen size={11} aria-hidden /> {v.gateLot.name}
                     </span>
                   )}

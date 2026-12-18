@@ -31,7 +31,9 @@ export async function GET(req: NextRequest) {
     db.accRequest.findMany({
       where: {
         ...(status && { status }),
-        ...(q && { OR: [{ name: { contains: q } }, { mobile: { contains: q } }, { comingFrom: { contains: q } }] }),
+        ...(q && { OR: [{ name: { contains: q } }, { mobile: { contains: q } }, { comingFrom: { contains: q } },
+          // token "T-12" / "#12" / "12" → request id
+          ...(/^(t-?|#)?\d{1,6}$/i.test(q) ? [{ id: Number(q.replace(/\D/g, "")) }] : [])] }),
       },
       include: INCLUDE,
       orderBy: { createdAt: "asc" },

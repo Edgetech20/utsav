@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, Crown, CalendarPlus, X, Lock, CalendarDays, Plus } from "lucide-react";
-import { C, Button, Search, PageHeader, Th, Td, Tr, Card, Empty, Spinner, Avatar, useDesktop } from "@/app/admin/dashboard/ui";
+import { C, Button, Search, PageHeader, Th, Td, Tr, Card, Empty, Spinner, Avatar, Pagination, useDesktop } from "@/app/admin/dashboard/ui";
 import { useToast } from "@/app/admin/dashboard/toast";
 import { useCampUser } from "@/app/camp/(auth)/CampNav";
 import { volCanAttend } from "../VolNav";
 import { leadTitle } from "@/lib/volRoles";
+
+const PER_PAGE = 25;
 
 type Dept = { id: number; code: string; name: string; isActive: boolean };
 type Row = { id: number; code: string; name: string; mobile: string; isLeader: boolean; leadRank: number | null; departmentId: number; present: boolean | null; markedBy: string | null };
@@ -89,6 +91,7 @@ export default function AttendancePage() {
   const [depts, setDepts] = useState<Dept[]>([]);
   const [deptF, setDeptF] = useState("");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const [busy, setBusy] = useState<number | null>(null);
   const [newDay, setNewDay] = useState<{ date: string; label: string } | null>(null); // open = schedule dialog
   const [saving, setSaving] = useState(false);
@@ -141,6 +144,9 @@ export default function AttendancePage() {
   const shown = (data?.volunteers ?? []).filter(v =>
     (!deptF || v.departmentId === Number(deptF)) &&
     (!term || v.name.toLowerCase().includes(term) || v.code.toLowerCase().includes(term) || v.mobile.includes(term)));
+  // back to page 1 whenever the list changes shape (filter, search, day)
+  useEffect(() => setPage(1), [deptF, q, date]);
+  const paged = shown.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   const deptName = (id: number) => depts.find(d => d.id === id)?.name ?? "";
   const isToday = data && data.date === data.today;
 
@@ -328,7 +334,7 @@ export default function AttendancePage() {
                       </Tr>
                     </thead>
                     <tbody>
-                      {shown.map(v => {
+                      {paged.map(v => {
                         const st = statusOf(v);
                         return (
                           <Tr key={v.id} className="att-row" style={{ opacity: busy === v.id ? 0.55 : 1 }}>
@@ -373,6 +379,7 @@ export default function AttendancePage() {
                     </tbody>
                   </table>
                 </div>
+                <div style={{ padding: "0 18px" }}><Pagination page={page} total={shown.length} perPage={PER_PAGE} onChange={setPage} /></div>
                 {!shown.length && <p style={{ fontSize: 13, color: C.textMuted, margin: 0, padding: "28px 18px", textAlign: "center" }}>No volunteers match this search.</p>}
                 {canMark && data.open && shown.length > 0 && (
                   <p style={{ fontSize: 12, color: C.textMuted, margin: 0, padding: "10px 18px", borderTop: `1px solid ${C.border}` }}>Click a choice again to clear it. Changes save instantly.</p>
