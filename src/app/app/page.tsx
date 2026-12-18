@@ -4,8 +4,12 @@ import { db } from "@/lib/db";
 import { can, getVolunteerByToken, VOL_COOKIE } from "@/lib/auth";
 import VolApp from "./VolApp";
 import { leadTitle } from "@/lib/volRoles";
+import { whoIs, radioSettings, radioOpen } from "@/lib/radio";
 
-export const metadata: Metadata = { title: "Volunteer App", manifest: "/app.webmanifest" };
+export const metadata: Metadata = {
+  title: "Volunteer App", manifest: "/app.webmanifest", // only /app links the manifest → only /app is installable
+  appleWebApp: { capable: true, title: "Volunteer", statusBarStyle: "default" }, // iOS "Add to Home Screen" opens full-screen
+};
 export const viewport: Viewport = { themeColor: "#1a1a2e" };
 
 // Volunteer app: ID + PIN sign-in, then their card and the modules their department's role allows.
@@ -18,6 +22,15 @@ export default async function AppPage() {
   const event = [s.event_title, s.event_title_sub].filter(Boolean).join(" ") || "Volunteer";
 
   if (!user) return <VolApp event={event} />;
+  const canRadio = radioOpen(await whoIs(user), await radioSettings());
+
+  // A super admin's app login (ADM-xxx): walkie-talkie only, with full radio access — no admin-panel powers
+  if (user.appAdmin) return (
+    <VolApp event={event} me={{
+      name: user.name ?? "Super Admin", code: user.email.replace("volunteer:", ""), mobile: "", department: "All walkie-talkie channels",
+      isLeader: true, leadTitle: "Super Admin", leads: [], canGate: false, canParking: false, gateLotId: null, canRadio, admin: true,
+    }} />
+  );
 
   const v = await db.volunteer.findUnique({ where: { id: user.volunteerId }, include: { department: true } });
   if (!v) return <VolApp event={event} />;
@@ -35,6 +48,7 @@ export default async function AppPage() {
       canGate: can(user, "parking", "gate"), // Gate tab = parking gate desk, built into the app
       canParking: can(user, "parking", "view"), // leaders see live lot occupancy on Home
       gateLotId: v.isLeader ? null : v.gateLotId, // posted by their leader → Gate "I am at" locked (leaders choose freely)
+      canRadio,
     }} />
   );
 }

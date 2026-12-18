@@ -1,12 +1,17 @@
 {
+  "id": "/app",
   "name": "Volunteer App",
   "short_name": "Volunteer",
+  "description": "Sign in, your volunteer card, team and walkie-talkie.",
   "start_url": "/app",
-  "scope": "/",
+  "scope": "/app",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#F5F7FA",
   "theme_color": "#1a1a2e",
   "icons": [
-    { "src": "/apple-icon", "sizes": "180x180", "type": "image/png" }
+    { "src": "/app-icon/192", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icon/512", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icon/512", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

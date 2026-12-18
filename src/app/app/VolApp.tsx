@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BadgeCheck, LogOut, Crown, Phone, KeyRound, IdCard, Home, DoorOpen, UserRound, Users } from "lucide-react";
+import { BadgeCheck, LogOut, Crown, Phone, KeyRound, IdCard, Home, DoorOpen, UserRound, Users, Radio as RadioIcon, Download, Share, Mic, Bell, Check } from "lucide-react";
 import { ToastProvider } from "@/app/admin/dashboard/toast";
 import GatePanel from "@/app/parking/(auth)/gate/GatePanel";
 import { capOf, typeLabel, type LotsData } from "@/app/parking/(auth)/shared";
 import { VTYPES } from "@/lib/parking";
 import { leadTitle } from "@/lib/volRoles";
+import RadioProvider from "@/app/radio/RadioProvider";
+import RadioConsole, { RadioBar } from "@/app/radio/RadioConsole";
 
 const C = {
   bg: "#F5F7FA", surface: "#ffffff", border: "#E8ECF0", text: "#0F172A", textSub: "#64748B", textMuted: "#94A3B8",
@@ -41,6 +43,8 @@ type Lead = { name: string; mobile: string; title: string };
 type Me = {
   name: string; code: string; mobile: string; department: string; isLeader: boolean; leadTitle: string | null;
   leads: Lead[]; canGate: boolean; canParking: boolean; gateLotId: number | null;
+  canRadio: boolean; // walkie-talkie tab (radio on and my role let in)
+  admin?: boolean;   // a super admin's ADM-xxx login: walkie-talkie only
 };
 
 export default function VolApp({ event, me }: { event: string; me?: Me }) {
@@ -48,7 +52,7 @@ export default function VolApp({ event, me }: { event: string; me?: Me }) {
     <main style={{ minHeight: "100dvh", background: C.bg, display: "flex", justifyContent: "center", padding: "24px 16px", fontFamily: "system-ui, -apple-system, sans-serif" }}>
       <style>{CSS}</style>
       <div style={{ width: "100%", maxWidth: 420 }}>
-        {me ? <AppShell event={event} me={me} /> : <Login event={event} />}
+        <InstallGate event={event}>{me ? <AppShell event={event} me={me} /> : <Login event={event} />}</InstallGate>
       </div>
     </main>
   );
@@ -107,10 +111,11 @@ function Login({ event }: { event: string }) {
 }
 
 // ── Signed-in app: tabs + bottom nav ─────────────────────────────────────────
-type Tab = "home" | "gate" | "team" | "profile";
+type Tab = "home" | "gate" | "radio" | "team" | "profile";
 const TABS: Array<{ key: Tab; label: string; icon: React.ElementType }> = [
   { key: "home",    label: "Home",    icon: Home },
   { key: "gate",    label: "Gate",    icon: DoorOpen },
+  { key: "radio",   label: "Radio",   icon: RadioIcon },
   { key: "team",    label: "Team",    icon: Users },
   { key: "profile", label: "Profile", icon: UserRound },
 ];
@@ -131,17 +136,175 @@ const h1: React.CSSProperties = { fontSize: 22, fontWeight: 800, color: C.text, 
 const h2: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", margin: "24px 0 10px" };
 const panel: React.CSSProperties = { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14 };
 
+// Gate only for departments whose role has gate access; Radio only when the walkie-talkie is open to me
+const tabsFor = (me: Me) => TABS.filter(t => me.admin ? ["home", "radio", "profile"].includes(t.key) // super admin: walkie-talkie only, for now
+  : (t.key !== "gate" || me.canGate) && (t.key !== "radio" || me.canRadio));
+
 function AppShell({ event, me }: { event: string; me: Me }) {
-  const tabs = me.canGate ? TABS : TABS.filter(t => t.key !== "gate"); // Gate only for departments whose role has gate access
+  // the radio wraps every tab, so the channel keeps playing while you use Home, Gate or Team
+  const shell = <><Shell event={event} me={me} /><PermissionSheet mic={me.canRadio} /></>;
+  return me.canRadio ? <RadioProvider as="app">{shell}</RadioProvider> : shell;
+}
+
+/* ── Install: /app is the only installable part of the site (manifest scope /app) ───────────── */
+
+type InstallEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
+let installEvent: InstallEvent | null = null; // Chrome fires this once, maybe before React mounts — keep it
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvent = e as InstallEvent; window.dispatchEvent(new Event("va-installable")); });
+}
+const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const BROWSER_KEY = "va_use_browser";
+
+/** In a browser tab: an install screen first. Installed (or "continue in browser"): the app. */
+function InstallGate({ event, children }: { event: string; children: React.ReactNode }) {
+  const [mode, setMode] = useState<"wait" | "app" | "install">("wait");
+  const [canPrompt, setCanPrompt] = useState(false);
+  const [installed, setInstalled] = useState(false);
+
+  useEffect(() => {
+    navigator.serviceWorker?.register("/radio-sw.js").catch(() => {}); // needed for install + walkie-talkie alerts
+    const sync = () => setCanPrompt(!!installEvent);
+    const done = () => setInstalled(true);
+    sync();
+    window.addEventListener("va-installable", sync);
+    window.addEventListener("appinstalled", done);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only state once on mount
+    setMode(standalone() || localStorage.getItem(BROWSER_KEY) ? "app" : "install");
+    return () => { window.removeEventListener("va-installable", sync); window.removeEventListener("appinstalled", done); };
+  }, []);
+
+  if (mode === "wait") return null;
+  if (mode === "app") return <>{children}</>;
+
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  async function install() {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    if ((await installEvent.userChoice).outcome === "accepted") setInstalled(true);
+    installEvent = null; setCanPrompt(false);
+  }
+  const step = (n: number, text: React.ReactNode) => (
+    <li style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14, color: C.text, lineHeight: 1.5 }}>
+      <span style={{ flexShrink: 0, width: 22, height: 22, borderRadius: 11, background: C.goldBg, color: C.goldText, fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{n}</span>
+      <span>{text}</span>
+    </li>
+  );
+
+  return (
+    <section style={{ marginTop: "8vh", textAlign: "center" }}>
+      <img src="/app-icon/192" alt="" width={72} height={72} style={{ display: "block", margin: "0 auto", borderRadius: 18, boxShadow: "0 10px 30px -10px rgba(15,23,42,0.5)" }} />
+      <p style={{ fontSize: 13, color: C.textSub, margin: "16px 0 0" }}>{event}</p>
+      <h1 style={{ fontSize: 22, fontWeight: 800, color: C.text, margin: "4px 0 8px" }}>Install the Volunteer App</h1>
+      <p style={{ fontSize: 14, color: C.textSub, margin: "0 auto 22px", maxWidth: 320, lineHeight: 1.55 }}>
+        Add it to your phone&apos;s home screen. It opens like an app, keeps you signed in and runs the walkie-talkie.
+      </p>
+      <div style={{ ...panel, padding: 20, textAlign: "left" }}>
+        {installed ? (
+          <p style={{ margin: 0, fontSize: 14, color: C.text, lineHeight: 1.6, display: "flex", gap: 10 }}>
+            <Check size={20} color="#047857" style={{ flexShrink: 0 }} />
+            <span>Installed. Open <strong>Volunteer</strong> from your home screen or app list to sign in.</span>
+          </p>
+        ) : canPrompt ? (
+          <button onClick={install} className="va-btn" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <Download size={18} /> Install app
+          </button>
+        ) : ios ? (
+          <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            {step(1, <>Open this page in <strong>Safari</strong>.</>)}
+            {step(2, <>Tap <Share size={15} style={{ verticalAlign: "-2px" }} aria-label="Share" /> <strong>Share</strong> at the bottom.</>)}
+            {step(3, <>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</>)}
+          </ol>
+        ) : (
+          <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            {step(1, <>Open this page in <strong>Chrome</strong>.</>)}
+            {step(2, <>Tap the <strong>⋮</strong> menu at the top right.</>)}
+            {step(3, <>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</>)}
+          </ol>
+        )}
+      </div>
+      <button onClick={() => { localStorage.setItem(BROWSER_KEY, "1"); setMode("app"); }} className="va-link"
+        style={{ marginTop: 18, background: "none", border: "none", color: C.textMuted, fontSize: 13, textDecoration: "underline", cursor: "pointer" }}>
+        Continue in the browser instead
+      </button>
+    </section>
+  );
+}
+
+/* ── After install: ask once for what the app needs ───────────────────────────────────────── */
+
+type Perm = "granted" | "denied" | "prompt";
+const PERMS_KEY = "va_perms_asked";
+
+function PermissionSheet({ mic }: { mic: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [micState, setMicState] = useState<Perm>("prompt");
+  const [notif, setNotif] = useState<Perm>("prompt");
+  const hasNotif = typeof window !== "undefined" && "Notification" in window;
+
+  useEffect(() => {
+    if (!standalone() || localStorage.getItem(PERMS_KEY)) return; // only in the installed app, once
+    (async () => {
+      const n: Perm = "Notification" in window ? (Notification.permission === "default" ? "prompt" : Notification.permission) : "granted";
+      const m: Perm = !mic ? "granted"
+        : await navigator.permissions?.query({ name: "microphone" as PermissionName }).then(r => r.state as Perm).catch(() => "prompt" as Perm) ?? "prompt";
+      setNotif(n); setMicState(m);
+      if (n !== "granted" || m !== "granted") setOpen(true);
+    })();
+  }, [mic]);
+
+  if (!open) return null;
+  const close = () => { localStorage.setItem(PERMS_KEY, "1"); setOpen(false); };
+  const askMic = () => navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(s => { s.getTracks().forEach(t => t.stop()); setMicState("granted"); }).catch(() => setMicState("denied"));
+  const askNotif = () => Notification.requestPermission().then(p => setNotif(p === "default" ? "prompt" : p));
+
+  const row = (Icon: typeof Mic, title: string, why: string, state: Perm, ask: () => void) => (
+    <li style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0", borderTop: `1px solid ${C.border}` }}>
+      <span style={{ width: 38, height: 38, borderRadius: 10, background: C.goldBg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={18} color={C.goldText} /></span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: C.text }}>{title}</span>
+        <span style={{ display: "block", fontSize: 12.5, color: state === "denied" ? C.red : C.textSub, lineHeight: 1.45 }}>
+          {state === "denied" ? "Blocked. Turn it on in your phone's Settings → Apps → Volunteer → Permissions." : why}
+        </span>
+      </span>
+      {state === "granted"
+        ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 700, color: "#047857" }}><Check size={16} /> Allowed</span>
+        : state === "prompt" && <button onClick={ask} className="va-btn" style={{ width: "auto", padding: "8px 16px", fontSize: 13 }}>Allow</button>}
+    </li>
+  );
+
+  const all = micState === "granted" && notif === "granted";
+  return (
+    <div className="va-sheet-bg">
+      <div role="dialog" aria-modal="true" aria-labelledby="va-perm-title" className="va-sheet">
+        <h2 id="va-perm-title" style={{ fontSize: 18, fontWeight: 800, color: C.text, margin: "10px 0 4px" }}>Allow what the app needs</h2>
+        <p style={{ fontSize: 13, color: C.textSub, margin: "0 0 8px" }}>Your phone will ask you to confirm each one.</p>
+        <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {mic && row(Mic, "Microphone", "To talk on the walkie-talkie. Only used while you hold the talk button.", micState, askMic)}
+          {hasNotif && row(Bell, "Notifications", "To alert you when someone talks while the app is in the background.", notif, askNotif)}
+        </ul>
+        <button onClick={close} className="va-btn" style={{ marginTop: 12, ...(all ? {} : { background: C.surface, color: C.text, border: `1px solid ${C.border}` }) }}>
+          {all ? "Done" : "Not now"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Shell({ event, me }: { event: string; me: Me }) {
+  const [tabs] = useState(() => tabsFor(me));
   const [tab, go] = useTab(tabs);
   return (
     <>
-      <div style={{ paddingBottom: 84 }}>
+      <div style={{ paddingBottom: me.canRadio ? 150 : 84 }}>
         {tab === "home" && <HomeTab event={event} me={me} go={go} />}
         {tab === "gate" && <GateTab fixedLotId={me.gateLotId} />}
+        {tab === "radio" && <RadioConsole />}
         {tab === "team" && <TeamTab me={me} />}
         {tab === "profile" && <ProfileTab me={me} />}
       </div>
+      {me.canRadio && tab !== "radio" && <RadioBar onOpen={() => go("radio")} bottom={80} />}
       <nav aria-label="App" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20, background: C.surface, borderTop: `1px solid ${C.border}`, paddingBottom: "env(safe-area-inset-bottom)" }}>
         <div style={{ maxWidth: 420, margin: "0 auto", display: "grid", gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
           {tabs.map(t => {
@@ -168,7 +331,7 @@ function VolCard({ event, me, big }: { event?: string; me: Me; big?: boolean }) 
       {event && <p style={{ fontSize: 12, color: C.gold, margin: "0 0 14px", fontWeight: 600 }}>{event}</p>}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
         <div style={{ minWidth: 0 }}>
-          <p style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.55)", margin: 0 }}>Volunteer</p>
+          <p style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "rgba(255,255,255,0.55)", margin: 0 }}>{me.admin ? "Event control" : "Volunteer"}</p>
           <p style={{ fontSize: big ? 22 : 19, fontWeight: 700, margin: "4px 0 0", overflowWrap: "anywhere" }}>{me.name}</p>
         </div>
         {me.isLeader && (
@@ -293,6 +456,18 @@ function OccBar({ cap, inside, reserved }: { cap: number; inside: number; reserv
 }
 
 function HomeTab({ event, me, go }: { event: string; me: Me; go: (t: Tab) => void }) {
+  if (me.admin) return (
+    <>
+      <p style={{ fontSize: 13, color: C.textSub, margin: 0 }}>{event}</p>
+      <h1 style={{ ...h1, margin: "4px 0 16px" }}>Namaskar, {me.name.split(" ")[0]}</h1>
+      <VolCard me={me} />
+      {me.canRadio && (
+        <button onClick={() => go("radio")} className="va-btn" style={{ marginTop: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+          <RadioIcon size={18} /> Open walkie-talkie
+        </button>
+      )}
+    </>
+  );
   return (
     <>
       <p style={{ fontSize: 13, color: C.textSub, margin: 0 }}>{event}</p>
@@ -485,9 +660,9 @@ function ProfileTab({ me }: { me: Me }) {
     await fetch("/api/volunteer/login", { method: "DELETE" }).catch(() => {});
     window.location.assign("/app");
   }
-  const rows: Array<[string, string]> = [
-    ["Name", me.name], ["Volunteer ID", me.code], ["Mobile", me.mobile], ["Department", me.department], ["Role", me.leadTitle ?? "Volunteer"],
-  ];
+  const rows: Array<[string, string]> = me.admin
+    ? [["Name", me.name], ["App ID", me.code], ["Role", "Super Admin"]]
+    : [["Name", me.name], ["Volunteer ID", me.code], ["Mobile", me.mobile], ["Department", me.department], ["Role", me.leadTitle ?? "Volunteer"]];
   return (
     <>
       <h1 style={h1}>Profile</h1>
@@ -500,7 +675,9 @@ function ProfileTab({ me }: { me: Me }) {
         ))}
       </dl>
       {me.leads.length > 0 && <><h2 style={h2}>Team leads</h2><div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{me.leads.map(l => <LeaderRow key={l.mobile} leader={l} />)}</div></>}
-      <p style={{ fontSize: 12.5, color: C.textMuted, margin: "16px 0 0", lineHeight: 1.6 }}>Details wrong or forgot your PIN? Ask your coordinator.</p>
+      <p style={{ fontSize: 12.5, color: C.textMuted, margin: "16px 0 0", lineHeight: 1.6 }}>
+        {me.admin ? "Forgot your PIN? Make a new one in the admin panel: Volunteers → Settings." : "Details wrong or forgot your PIN? Ask your coordinator."}
+      </p>
       <button onClick={signOut} disabled={leaving} className="va-link" style={{ ...panel, width: "100%", marginTop: 20, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: 13, color: C.red, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
         <LogOut size={16} /> {leaving ? "Signing out…" : "Sign out"}
       </button>

@@ -17,6 +17,9 @@ model AdminUser {
   roles         UserRole[]
   sessions      AdminSession[]
   assignedRsvps Rsvp[] // RSVPs this caller must phone (see src/lib/rsvpAssign.ts)
+  appCode       String?           @unique // super admins only: volunteer-app ID "ADM-001", given automatically
+  appPin        String? // "salt:scrypt" of their app PIN; null = app login off
+  appSessions   VolSession[]
 }
 
 model Role {
@@ -424,6 +427,7 @@ model Volunteer {
   lockedUntil  DateTime?
   sessions     VolSession[]
   attendance   VolAttendance[]
+  radio        RadioMember[]
   createdAt    DateTime      @default(now())
 
   @@index([departmentId])
@@ -431,9 +435,11 @@ model Volunteer {
 
 // Volunteer app login (ID + PIN). Same "admin_session" cookie; getUserByToken checks both tables.
 model VolSession {
-  token       String    @id
-  volunteerId Int
-  volunteer   Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  token       String     @id
+  volunteerId Int? // null for a super admin's app login
+  volunteer   Volunteer? @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  adminEmail  String? // a super admin signed in to /app with their ADM-xxx ID: app-only powers
+  admin       AdminUser? @relation(fields: [adminEmail], references: [email], onDelete: Cascade)
   expiresAt   DateTime
   createdAt   DateTime  @default(now())
 
@@ -740,3 +746,35 @@ model SurvFieldReport {
   message     String    @db.Text
   at          DateTime  @default(now())
 }
+
+// ── Walkie-Talkie (src/lib/radio.ts) ─────────────────────────────────────────
+// Global switches live in Settings: radio_enabled, radio_access ("all" | "leaders" | "admin").
+// Voice goes through LiveKit Cloud; one LiveKit room per channel ("radio-<id>").
+model RadioChannel {
+  id                Int           @id @default(autoincrement())
+  name              String
+  description       String?       @db.Text
+  leaders           String        @default("talk") // "talk" | "listen" | "none" — every leader, unless members-only
+  volunteers        String        @default("none") // same, for non-leader volunteers
+  membersOnly       Boolean       @default(false) // only listed members (and super admin) can join
+  adminVolunteerId  Int? // channel admin: always joins and talks
+  priority          Boolean       @default(false) // emergency: shown first, notifications even when muted
+  archived          Boolean       @default(false)
+  order             Int           @default(0)
+  createdBy         String
+  createdAt         DateTime      @default(now())
+  members           RadioMember[]
+}
+
+// A volunteer added to a channel by hand; joins even when their role isn't allowed in (not if radio is off for their role)
+model RadioMember {
+  channelId   Int
+  channel     RadioChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  volunteerId Int
+  volunteer   Volunteer    @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  canTalk     Boolean      @default(true)
+
+  @@id([channelId, volunteerId])
+  @@index([volunteerId])
+}
+

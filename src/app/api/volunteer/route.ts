@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requirePerm, getIp } from "@/lib/auth";
 import { logChange } from "@/lib/changelog";
 import { sendAppAccess } from "@/lib/volApp";
+import { resyncRadio } from "@/lib/radio";
 
 const guard = (req: NextRequest, a: "view" | "edit" | "delete" | "leader") => requirePerm(req, "volunteer", a);
 
@@ -122,6 +123,7 @@ export async function PATCH(req: NextRequest) {
     db.volunteer.update({ where: { id }, data: { isLeader: !!rank, leadRank: rank } }),
   ]);
   await logChange(user.email, "update", `volunteer:${id}`, { code: cur.code, name: cur.name, leadRank: rank }, getIp(req));
+  resyncRadio(); // leader ↔ volunteer can change which channels they may be in
   return NextResponse.json({ ok: true });
 }
 
@@ -132,5 +134,6 @@ export async function DELETE(req: NextRequest) {
   const row = await db.volunteer.delete({ where: { id } }).catch(() => null);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
   await logChange(user.email, "delete", `volunteer:${id}`, { code: row.code, name: row.name }, getIp(req));
+  resyncRadio(); // a deleted volunteer drops off any channel they're in
   return NextResponse.json({ ok: true });
 }

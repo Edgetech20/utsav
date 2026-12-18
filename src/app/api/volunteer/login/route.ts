@@ -9,6 +9,8 @@ import { checkPin, PIN_MAX_FAILS, PIN_LOCK_MS, VOL_SESSION_DAYS } from "@/lib/vo
 // ponytail: in-memory, per server process — fine for one PM2 instance; move to DB if scaled out.
 const ipFails = new Map<string, { n: number; until: number }>();
 const IP_MAX = 20;
+// Super admins' app logins (ADM-001…) have no Volunteer row to hold a lock counter
+const adminLocks = new Map<string, { fails: number; until: number }>();
 
 /** { code: "SEC-001", pin: "1234" } → sets the session cookie. */
 export async function POST(req: NextRequest) {
@@ -23,6 +25,23 @@ export async function POST(req: NextRequest) {
   const p = String(pin ?? "").trim();
   if (!id || !/^\d{4}$/.test(p)) return NextResponse.json({ error: "Enter your volunteer ID and 4-digit PIN" }, { status: 400 });
 
+  const ipFail = () => { const cur = f && f.until > now ? f : { n: 0, until: now + PIN_LOCK_MS }; ipFails.set(ip, { n: cur.n + 1, until: cur.until }); };
+
+  // Super admin's app login: ID ADM-xxx, PIN generated in Volunteers → Settings (no PIN = can't sign in)
+  if (/^ADM-\d+$/.test(id)) {
+    const lock = adminLocks.get(id) ?? { fails: 0, until: 0 };
+    if (lock.until > now)
+      return NextResponse.json({ error: `Too many wrong PINs. Try again in ${Math.ceil((lock.until - now) / 60000)} min.` }, { status: 429 });
+    const a = await db.adminUser.findUnique({ where: { appCode: id }, select: { email: true, role: true, appPin: true } });
+    if (!a || a.role !== "super" || !checkPin(p, a.appPin)) {
+      ipFail();
+      adminLocks.set(id, ++lock.fails >= PIN_MAX_FAILS ? { fails: 0, until: now + PIN_LOCK_MS } : lock);
+      return NextResponse.json({ error: "Wrong ID or PIN" }, { status: 401 });
+    }
+    adminLocks.delete(id);
+    return startSession(ip, now, { adminEmail: a.email }, id);
+  }
+
   const v = await db.volunteer.findUnique({ where: { code: id } });
   if (v?.lockedUntil && v.lockedUntil.getTime() > now) {
     const mins = Math.ceil((v.lockedUntil.getTime() - now) / 60000);
@@ -30,8 +49,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!v || !checkPin(p, v.pinHash)) {
-    const cur = f && f.until > now ? f : { n: 0, until: now + PIN_LOCK_MS };
-    ipFails.set(ip, { n: cur.n + 1, until: cur.until });
+    ipFail();
     if (v) {
       const fails = v.pinFails + 1;
       await db.volunteer.update({
@@ -44,10 +62,13 @@ export async function POST(req: NextRequest) {
   }
 
   await db.volunteer.update({ where: { id: v.id }, data: { pinFails: 0, lockedUntil: null } });
-  const token = crypto.randomBytes(32).toString("hex");
-  await db.volSession.create({ data: { token, volunteerId: v.id, expiresAt: new Date(now + VOL_SESSION_DAYS * 86400_000) } });
-  await logChange(`volunteer:${v.code}`, "login", "auth", undefined, ip);
+  return startSession(ip, now, { volunteerId: v.id }, v.code);
+}
 
+async function startSession(ip: string, now: number, who: { volunteerId: number } | { adminEmail: string }, code: string) {
+  const token = crypto.randomBytes(32).toString("hex");
+  await db.volSession.create({ data: { token, ...who, expiresAt: new Date(now + VOL_SESSION_DAYS * 86400_000) } });
+  await logChange(`volunteer:${code}`, "login", "auth", undefined, ip);
   const res = NextResponse.json({ ok: true });
   res.cookies.set(VOL_COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: VOL_SESSION_DAYS * 86400 });
   return res;

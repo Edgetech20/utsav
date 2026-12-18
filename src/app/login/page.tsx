@@ -27,7 +27,7 @@ export default async function LoginPage({ searchParams }: {
     }} />
   );
 
-  if (user.volunteerId) redirect("/app"); // volunteers' home is the volunteer app
+  if (user.volunteerId || user.appAdmin) redirect("/app"); // volunteers' home is the volunteer app
   const modules = await userModules(user);
   // after an access error, stay here so a mismatch can't bounce back and forth
   if (!error && modules.length === 1) redirect(modules[0].href);

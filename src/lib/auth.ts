@@ -11,7 +11,9 @@ export type SessionUser = {
   roles: string[];
   permissions: Array<{ resource: string; action: string }>;
   volunteerId?: number; // set when signed in through the volunteer app (ID + PIN)
+  appAdmin?: boolean;   // super admin signed in to the volunteer app with their ADM-xxx ID: app-only powers, never site-wide super
 };
+
 
 // Staff and the volunteer app sign in separately, each with its own cookie
 export const STAFF_COOKIE = "admin_session";
@@ -22,14 +24,23 @@ export async function getVolunteerByToken(token: string | undefined): Promise<Se
   if (!token) return null;
   const s = await db.volSession.findUnique({
     where: { token },
-    include: { volunteer: { include: { department: { include: { role: { include: { permissions: true } } } } } } },
+    include: {
+      volunteer: { include: { department: { include: { role: { include: { permissions: true } } } } } },
+      admin: { select: { email: true, name: true, role: true, appCode: true } },
+    },
   });
   if (!s) return null;
   if (s.expiresAt < new Date()) {
     await db.volSession.delete({ where: { token } }).catch(() => {});
     return null;
   }
+  if (s.adminEmail) {
+    const a = s.admin;
+    if (!a || a.role !== "super" || !a.appCode) return null; // no longer super admin → app login ends
+    return { email: `volunteer:${a.appCode}`, name: a.name || a.email.split("@")[0], role: "volunteer", roles: [], permissions: [], appAdmin: true }; // walkie-talkie only, for now
+  }
   const { volunteer: v } = s;
+  if (!v) return null;
   const role = v.department.isActive ? v.department.role : null; // inactive department = no access
   return {
     email: `volunteer:${v.code}`, // shown in change log; not a real address

@@ -59,3 +59,13 @@ export async function attendanceWindow() {
   ]);
   return { today, open, next };
 }
+
+/** Every super admin gets a volunteer-app ID: ADM-001, ADM-002… in the order they were added. Never reused. */
+export async function ensureAdminCodes() {
+  const missing = await db.adminUser.findMany({ where: { role: "super", appCode: null }, orderBy: { createdAt: "asc" }, select: { email: true } });
+  if (!missing.length) return;
+  const taken = await db.adminUser.findMany({ where: { appCode: { not: null } }, select: { appCode: true } });
+  let n = Math.max(0, ...taken.map(t => parseInt(t.appCode!.slice(4)) || 0));
+  // unique index guards a race between two admins opening Settings at once; the loser just keeps no code this time
+  for (const m of missing) await db.adminUser.update({ where: { email: m.email }, data: { appCode: `ADM-${String(++n).padStart(3, "0")}` } }).catch(() => {});
+}

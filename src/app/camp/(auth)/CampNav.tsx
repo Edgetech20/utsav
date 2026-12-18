@@ -66,7 +66,7 @@ export default function CampNav({
   useEffect(() => { setDrawer(false); }, [pathname]);
 
   // Volunteer-app users stay in the app: their home and sign-out go back to /app
-  const vol = !!user.volunteerId;
+  const vol = !!user.volunteerId || !!user.appAdmin;
   const switchHref = vol ? "/app" : "/login";
   const switchLabel = vol ? "Back to volunteer app" : "Switch module";
 

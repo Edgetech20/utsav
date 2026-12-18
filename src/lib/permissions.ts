@@ -51,6 +51,7 @@ export const PERMISSIONS: PermGroup[] = [
     { key: "volunteer:print_card", label: "Print ID cards" },
     { key: "volunteer:leader",     label: "Assign department team leaders" },
     { key: "volunteer:attendance", label: "Take attendance for all departments" },
+    { key: "radio:manage",         label: "Manage walkie-talkie: channels, members, who can use it (also needs View volunteers)" },
   ]},
   { label: "Accommodation", perms: [
     { key: "accommodation:view",     label: "View rooms, requests & reports" },

@@ -46,7 +46,11 @@ export default function RootLayout({
         {children}
         <Script id="sw-unregister" dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister()));
+            // drop old workers; keep the app's own (walkie-talkie notifications + installable /app)
+            navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => {
+              const w = r.active || r.waiting || r.installing;
+              if (!w || !w.scriptURL.endsWith('/radio-sw.js')) r.unregister();
+            }));
           }
         ` }} />
       </body>
