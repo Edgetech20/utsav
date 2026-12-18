@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Wifi, Users, LogOut, LayoutGrid,
-  MessageSquare, ImageIcon, Menu, X, QrCode, Settings, ClipboardList, Globe, CalendarDays, History, ShieldCheck, Tent, BadgeCheck, BedDouble, Car, Cctv, KeyRound, ChevronLeft, ChevronRight,
+  MessageSquare, ImageIcon, Menu, X, QrCode, Settings, ClipboardList, Globe, CalendarDays, History, ShieldCheck, Tent, BadgeCheck, BedDouble, Car, Cctv, KeyRound, ChevronLeft, ChevronRight, Activity,
 } from "lucide-react";
 import { ToastProvider } from "./toast";
 import { C, useDesktop } from "./ui";
@@ -59,6 +59,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { label: "Users",      href: "/admin/dashboard/users",     icon: ShieldCheck, resource: "users" },
       { label: "Roles",      href: "/admin/dashboard/roles",     icon: KeyRound,    resource: "users" }, // super-only via "users"
+      { label: "System Load", href: "/admin/dashboard/system",   icon: Activity,    resource: "system" }, // super-only (nobody else holds "system")
       { label: "Change Log", href: "/admin/dashboard/changelog", icon: History,     resource: "changelog" },
       { label: "Settings",   href: "/admin/dashboard/settings",  icon: Settings,    resource: "settings" },
     ],
