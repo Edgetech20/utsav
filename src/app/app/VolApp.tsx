@@ -264,11 +264,21 @@ type Perm = "granted" | "denied" | "prompt";
 const PERMS_KEY = "va_perms_asked";
 
 /** Where to turn a blocked permission back on (web apps: the browser's site settings, not the phone's app list). */
-function unblockSteps() {
-  const ua = navigator.userAgent;
-  if (/iphone|ipad|ipod/i.test(ua)) return "iPhone Settings → Safari → Microphone → Allow. Then close and reopen the app.";
-  if (/android/i.test(ua)) return `Chrome → ⋮ → Settings → Site settings → Microphone → ${location.host} → Allow. Then come back here.`;
-  return "Click the icon left of the address bar → Site settings → Microphone → Allow.";
+// Browsers don't let a website open the phone's or Chrome's settings, so: the shortest steps there.
+function unblockSteps(): React.ReactNode[] {
+  const ua = navigator.userAgent, site = <strong>{location.host}</strong>;
+  if (/iphone|ipad|ipod/i.test(ua)) return [
+    <>Open the <strong>Settings</strong> app → <strong>Apps</strong> → <strong>Safari</strong>.</>,
+    <>Tap <strong>Microphone</strong> → <strong>Allow</strong>.</>,
+    <>Close this app fully and open it again.</>,
+  ];
+  if (/android/i.test(ua)) return [
+    <>Open <strong>Chrome</strong> and go to {site}.</>,
+    <>Tap the <strong>🔒</strong> (or <strong>ⓘ</strong>) to the left of the address.</>,
+    <>Tap <strong>Permissions</strong> → <strong>Microphone</strong> → <strong>Allow</strong>.</>,
+    <>Come back here and tap <strong>Check again</strong>.</>,
+  ];
+  return [<>Click the icon left of the address bar.</>, <><strong>Microphone</strong> → <strong>Allow</strong>.</>, <>Tap <strong>Check again</strong>.</>];
 }
 
 type PermState = { mic: Perm | "insecure"; notif: Perm | "none" };
@@ -284,7 +294,6 @@ async function readPerms(mic: boolean): Promise<PermState> {
 function PermissionList({ mic, onChange }: { mic: boolean; onChange?: (allGood: boolean) => void }) {
   const [st, setSt] = useState<PermState | null>(null);
   const [failed, setFailed] = useState(false); // the phone refused when tapped: show the fix
-  const [how, setHow] = useState(false);
   useEffect(() => {
     const read = () => readPerms(mic).then(setSt);
     read();
@@ -319,14 +328,20 @@ function PermissionList({ mic, onChange }: { mic: boolean; onChange?: (allGood: 
             {icon(Mic)}
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: C.text }}>Microphone</span>
-              <span style={{ display: "block", fontSize: 12.5, color: failed ? C.red : C.textSub, lineHeight: 1.45 }}>
-                {failed ? <>Your phone said no. <button onClick={() => setHow(h => !h)} style={{ background: "none", border: "none", padding: 0, color: C.red, textDecoration: "underline", font: "inherit", cursor: "pointer" }}>How to fix</button></>
-                  : "Needed to talk on the walkie-talkie."}
+              <span style={{ display: "block", fontSize: 12.5, color: failed && st.mic !== "granted" ? C.red : C.textSub, lineHeight: 1.45 }}>
+                {failed && st.mic !== "granted" ? "Your phone blocked it. Turn it on like this:" : "Needed to talk on the walkie-talkie."}
               </span>
             </span>
-            {st.mic === "granted" ? allowed : btn(askMic)}
+            {st.mic === "granted" ? allowed : failed ? null : btn(askMic)}
           </div>
-          {failed && how && <p style={{ margin: "0 0 12px 50px", fontSize: 12.5, color: C.textSub, lineHeight: 1.5 }}>{unblockSteps()}</p>}
+          {failed && st.mic !== "granted" && (
+            <div style={{ margin: "0 0 14px", padding: 12, borderRadius: 12, background: C.bg }}>
+              <ol style={{ margin: 0, paddingLeft: 22, listStyle: "decimal", fontSize: 13.5, color: C.text, lineHeight: 1.45 }}>
+                {unblockSteps().map((x, i) => <li key={i} style={{ marginTop: i ? 6 : 0 }}>{x}</li>)}
+              </ol>
+              <button onClick={askMic} className="va-btn" style={{ marginTop: 12 }}>Check again</button>
+            </div>
+          )}
         </li>
       )}
       {st.notif !== "none" && (
