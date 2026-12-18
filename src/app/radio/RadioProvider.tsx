@@ -183,6 +183,7 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
     stopTalking();
     const r = room.current; room.current = null;
     r?.disconnect();
+    document.querySelectorAll("audio[data-radio]").forEach(el => el.remove());
     keepAlive.current?.pause();
     setChannelId(null); setStatus("idle"); setPeers([]); lastTalker.current = null; mediaSession(null);
   }
@@ -209,7 +210,12 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
       .on(RoomEvent.TrackPublished, sync).on(RoomEvent.TrackUnpublished, sync)
       .on(RoomEvent.TrackMuted, sync).on(RoomEvent.TrackUnmuted, sync)
       .on(RoomEvent.LocalTrackPublished, sync).on(RoomEvent.LocalTrackUnpublished, sync)
-      .on(RoomEvent.TrackSubscribed, (track, _pub, p) => { if (track.kind === Track.Kind.Audio) (p as RemoteParticipant).setVolume(mutedRef.current ? 0 : 1); sync(); })
+      // livekit-client doesn't play remote audio by itself: each track needs an <audio> element
+      .on(RoomEvent.TrackSubscribed, (track, _pub, p) => {
+        if (track.kind === Track.Kind.Audio) { const el = track.attach(); el.dataset.radio = "1"; document.body.appendChild(el); (p as RemoteParticipant).setVolume(mutedRef.current ? 0 : 1); }
+        sync();
+      })
+      .on(RoomEvent.TrackUnsubscribed, track => { track.detach().forEach(el => el.remove()); sync(); })
       .on(RoomEvent.AudioPlaybackStatusChanged, () => setAudioBlocked(!r.canPlaybackAudio))
       .on(RoomEvent.Reconnecting, () => setStatus("reconnecting"))
       .on(RoomEvent.Reconnected, () => { setStatus("connected"); sync(); })
