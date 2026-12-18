@@ -74,5 +74,7 @@ assert.equal(canManageRadio(null), false);
 import("node:fs").then(fs => assert.match(fs.readFileSync("next.config.ts", "utf8"), /microphone=\(self\)/, "next.config.ts Permissions-Policy blocks the microphone"));
 // livekit-client never plays remote audio on its own: without track.attach() listeners hear nothing
 import("node:fs").then(fs => assert.match(fs.readFileSync("src/app/radio/RadioProvider.tsx", "utf8"), /track\.attach\(\)/, "RadioProvider never attaches remote audio"));
+// minimized app: new <audio> elements don't start on Android, Web Audio does
+import("node:fs").then(fs => assert.match(fs.readFileSync("src/app/radio/RadioProvider.tsx", "utf8"), /webAudioMix: \{ audioContext: actx \}/, "RadioProvider must mix voices through Web Audio (background playback)"));
 
 console.log("radio access rules: all checks passed");

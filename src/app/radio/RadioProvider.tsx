@@ -200,8 +200,12 @@ export default function RadioProvider({ as, children }: { as: "app" | "staff"; c
       hangUp(); setNotice(data.error ?? "Can't join this channel."); refresh(); return;
     }
 
+    actx ??= new AudioContext();
     const r = new Room({
       adaptiveStream: false, dynacast: false, disconnectOnPageLeave: true,
+      // voices play through our already-running AudioContext (unlocked in the join tap, kept alive by the silent loop):
+      // Android won't START a new <audio> element while the app is minimized, and every press is a new track
+      webAudioMix: { audioContext: actx },
       audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       publishDefaults: { dtx: true, red: true, audioPreset: AudioPresets.speech },
     });
