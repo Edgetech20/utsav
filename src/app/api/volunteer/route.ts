@@ -36,8 +36,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(await db.parkLot.findMany({ where: { isActive: true, tracking: true }, select: { id: true, name: true }, orderBy: [{ order: "asc" }, { id: "asc" }] }));
   const [rows, parkDepts] = await Promise.all([
     db.volunteer.findMany({ include: { department: true, gateLot: { select: { name: true } } }, orderBy: [{ departmentId: "asc" }, { isLeader: "desc" }, { leadRank: "asc" }, { code: "asc" }] }),
-    // parking departments = their app role grants any parking permission
-    db.volDepartment.findMany({ where: { role: { permissions: { some: { perm: { startsWith: "parking:" } } } } }, select: { id: true } }),
+    // parking departments = their app role grants any parking permission, or they're named/coded "parking" (no role set yet)
+    db.volDepartment.findMany({ where: { OR: [
+      { role: { permissions: { some: { perm: { startsWith: "parking:" } } } } },
+      { name: { contains: "parking" } }, { code: "PAR" },
+    ] }, select: { id: true } }),
   ]);
   const parking = new Set(parkDepts.map(d => d.id));
   // Attach what they filled on the linked form (age, gender…) for display
