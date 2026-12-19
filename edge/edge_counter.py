@@ -3,13 +3,13 @@ People counter. The web server starts this by itself (src/lib/survWorker.ts) —
 
 It asks the site which cameras exist (Surveillance → Manage → Cameras), opens each camera's RTSP
 stream, counts people with YOLO every few seconds and posts the numbers back, plus a small
-preview picture per camera every 10 s for the panel. A camera added or changed on the site is
+preview picture per camera every 3 s for the panel. A camera added or changed on the site is
 picked up within a few seconds.
 
 Needs once on the server:  python3 -m pip install ultralytics   (deploy.sh does this in .venv-surv)
 By hand, for checking:     python edge_counter.py <site url> <SURV_WORKER_KEY> [--show]
                            --show opens a window per camera with the people boxes drawn.
-Tuning (env): SURV_CONFIDENCE (0.35), SURV_MODEL (yolo11n.pt; yolo11s.pt with a GPU), SURV_SNAPSHOT_S (10, 0 = off)
+Tuning (env): SURV_CONFIDENCE (0.35), SURV_MODEL (yolo11n.pt; yolo11s.pt with a GPU), SURV_SNAPSHOT_S (3, 0 = off)
 """
 import json, os, ssl, sys, threading, time, urllib.request
 
@@ -22,7 +22,7 @@ if len(ARGS) < 2:
 SITE, KEY = ARGS[0].rstrip("/"), ARGS[1]
 EVERY_S = 3
 IDLE_S = 30
-SNAP_S = float(os.environ.get("SURV_SNAPSHOT_S", 10))
+SNAP_S = float(os.environ.get("SURV_SNAPSHOT_S", 3))
 CONF = float(os.environ.get("SURV_CONFIDENCE", 0.35))  # calibration knob: lower finds more far/dark people, more false hits
 SHOW = "--show" in sys.argv
 

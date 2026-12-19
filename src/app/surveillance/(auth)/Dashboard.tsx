@@ -226,6 +226,14 @@ export default function Dashboard({ perms, tv = false, panel = "all", eventTitle
 
   const trendChart = <Trend series={live.series} />;
 
+  // Camera wall: latest picture the counter sent for each camera, refreshed on every poll.
+  // ponytail: snapshots every ~3 s, not live video; real video needs RTSP→WebRTC (go2rtc) on the site PC
+  const cameraWall = live.cameras.length > 0 && (
+    <section aria-label="Cameras" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 10 }}>
+      {live.cameras.map(c => <CamTile key={c.id} id={c.id} name={c.name} online={c.online} tick={lastOk} />)}
+    </section>
+  );
+
   return (
     <div style={{ background: D.bg, color: D.text, borderRadius: tv ? 0 : 16, padding: tv ? 12 : 12, minHeight: tv ? "100vh" : undefined, display: "flex", flexDirection: "column", gap: 10, fontFamily: "system-ui, sans-serif" }}>
       <style>{`@keyframes survBlink { 50% { background: #3B1212; } } .surv-blink { animation: survBlink 1s step-start infinite; }
@@ -240,6 +248,7 @@ export default function Dashboard({ perms, tv = false, panel = "all", eventTitle
         </div>
       )}
       {panel === "ops" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }} className="surv-grid">{alarms}{deployments}</div>}
+      {panel !== "map" && cameraWall}
       {panel !== "map" && tiles}
       {panel !== "map" && trendChart}
       <style>{`@media (max-width: 900px) { .surv-grid { grid-template-columns: 1fr !important; } }`}</style>
@@ -253,6 +262,22 @@ export default function Dashboard({ perms, tv = false, panel = "all", eventTitle
 }
 
 // ── pieces ───────────────────────────────────────────────────────────────────
+function CamTile({ id, name, online, tick }: { id: number; name: string; online: boolean; tick: number }) {
+  const [hasPic, setHasPic] = useState(true);
+  return (
+    <figure style={{ margin: 0, background: D.panel, borderRadius: 12, border: `1px solid ${online ? D.border : D.red}`, overflow: "hidden" }}>
+      <div style={{ aspectRatio: "16 / 9", background: "#000", display: "grid", placeItems: "center" }}>
+        <img src={`/api/surveillance/snapshot?cameraId=${id}&t=${tick}`} alt={`${name} camera`} onLoad={() => setHasPic(true)} onError={() => setHasPic(false)}
+          style={{ width: "100%", height: "100%", objectFit: "contain", display: hasPic ? "block" : "none" }} />
+        {!hasPic && <span style={{ color: D.muted, fontSize: 13 }}>No picture yet</span>}
+      </div>
+      <figcaption style={{ padding: "6px 10px", fontSize: 13, fontWeight: 700, display: "flex", justifyContent: "space-between" }}>
+        <span>{name}</span><span style={{ color: online ? "#38BDF8" : D.red }}>{online ? "● online" : "■ offline"}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 const btnDark: React.CSSProperties = { border: `1px solid ${D.border}`, background: D.panel2, color: D.text, borderRadius: 6, padding: "4px 8px", fontSize: 11, fontWeight: 800, cursor: "pointer", letterSpacing: 0.5 };
 
 function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
