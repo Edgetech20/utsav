@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { ScanLine, LogIn, LogOut, X, AlertTriangle, CheckCircle2, Search as SearchIcon, PlusCircle } from "lucide-react";
 import { C, Card, Button, Spinner } from "@/app/admin/dashboard/ui";
 import { useToast } from "@/app/admin/dashboard/toast";
-import { VTYPES, CATEGORY_LABEL, type VType, type Category, type PStatus } from "@/lib/parking";
+import { VTYPES, CATEGORIES, CATEGORY_LABEL, type VType, type Category, type PStatus } from "@/lib/parking";
 import { api, capOf, typeLabel, StatusBadge, type LotsData, type Lot } from "../shared";
 
 type GateVehicle = { id: number; number: string | null; type: VType; ownerName: string; mobile: string | null; category: Category; status: PStatus; lotId: number | null; passCode: string; lot: { id: number; name: string } | null };
@@ -84,8 +84,13 @@ function Scanner({ onCode, onClose }: { onCode: (c: string) => void; onClose: ()
 }
 
 // Gate desk: scan / search a pass, mark vehicles in / out, walk-ins. Used by /parking/gate and the volunteer app's Gate tab.
-/** fixedLotId: lot this person is posted at by their team leader — "I am at" is locked to it. */
-export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number | null } = {}) {
+/** fixedLotId: lot this person is posted at by their team leader — "I am at" is locked to it.
+ *  start: open straight into scan / search / manual add (the app's Home shortcuts).
+ *  canRegister: role has parking:allocate → can register a vehicle (with a pass) without checking it in. */
+export type GateStart = "scan" | "search" | "add";
+type Walk = { mode: "walkin" | "register"; type: VType; number: string; ownerName: string; mobile: string; people: string; category: Category };
+const newWalk = (mode: Walk["mode"], number = ""): Walk => ({ mode, type: "car", number, ownerName: "", mobile: "", people: "", category: "visitor" });
+export default function GatePanel({ fixedLotId = null, start, canRegister = false }: { fixedLotId?: number | null; start?: GateStart; canRegister?: boolean } = {}) {
   const { toast } = useToast();
   const [lots,    setLots]    = useState<Lot[]>([]);
   const [lotId,   setLotId]   = useState<number | null>(null);
@@ -93,8 +98,8 @@ export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number |
   const [results, setResults] = useState<GateVehicle[] | null>(null);
   const [problem, setProblem] = useState<(Problem & { forId?: number }) | null>(null);
   const [busy,    setBusy]    = useState(false);
-  const [scan,    setScan]    = useState(false);
-  const [walk,    setWalk]    = useState<{ type: VType; number: string; ownerName: string; mobile: string; people: string } | null>(null);
+  const [scan,    setScan]    = useState(start === "scan");
+  const [walk,    setWalk]    = useState<Walk | null>(() => start === "add" ? newWalk("walkin") : null);
   /** Mark-in form open on one vehicle: plate (editable) + how many people came. */
   const [entry,   setEntry]   = useState<{ id: number; number: string; people: string; force: boolean } | null>(null);
 
@@ -144,6 +149,16 @@ export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number |
   }
   async function walkIn() {
     if (!walk) return;
+    if (walk.mode === "register") {
+      setBusy(true); setProblem(null);
+      const { mode: _m, people: _p, ...body } = walk; // eslint-disable-line @typescript-eslint/no-unused-vars
+      const r = await api<GateVehicle & Problem>("/api/parking/vehicles", "POST", body);
+      setBusy(false);
+      if (!r.ok) { setProblem(r.data); return; }
+      toast(`${r.data.number ?? r.data.ownerName} registered — pass ${r.data.passCode}`, "success");
+      setWalk(null); setQ(r.data.number ?? ""); setResults([r.data]); // show it so they can mark it in now if it's here
+      return;
+    }
     const res = await post({ action: "walkin", ...walk });
     if (res) { toast(`${res.number} added and checked in to ${lot!.name}`, "success"); reset(); }
   }
@@ -243,7 +258,7 @@ export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number |
       <div style={{ display: "flex", gap: 8 }}>
         <Button size="lg" icon={<ScanLine size={18} />} onClick={() => setScan(true)} disabled={!lot} style={{ flexShrink: 0 }}>Scan</Button>
         <form onSubmit={e => { e.preventDefault(); lookup(q); }} style={{ flex: 1, display: "flex", gap: 8 }}>
-          <input aria-label="Vehicle number, pass code or name" value={q} onChange={e => setQ(e.target.value)} placeholder="Number / pass / name"
+          <input autoFocus={start === "search"} aria-label="Vehicle number, pass code or name" value={q} onChange={e => setQ(e.target.value)} placeholder="Number / pass / name"
             style={{ ...big, textTransform: "uppercase", letterSpacing: 0.5 }} autoCapitalize="characters" />
           <button type="submit" aria-label="Search" disabled={!q.trim()} style={{ ...big, width: 56, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
             {busy && !results ? <Spinner size={16} /> : <SearchIcon size={18} />}
@@ -258,7 +273,8 @@ export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number |
       {results && results.length === 0 && !walk && (
         <Card style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
           <p style={{ fontSize: 14, fontWeight: 700, color: C.text, margin: 0 }}>No pass found for “{q.toUpperCase()}”.</p>
-          <Button size="lg" icon={<PlusCircle size={17} />} disabled={!lot} onClick={() => setWalk({ type: "car", number: q, ownerName: "", mobile: "", people: "" })}>Add manually</Button>
+          <Button size="lg" icon={<PlusCircle size={17} />} disabled={!lot} onClick={() => setWalk(newWalk("walkin", q))}>Add &amp; check in</Button>
+          {canRegister && <Button size="lg" variant="secondary" icon={<PlusCircle size={17} />} onClick={() => setWalk(newWalk("register", q))}>Register vehicle (pass only)</Button>}
         </Card>
       )}
 
@@ -269,8 +285,10 @@ export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number |
           onKeyDown={e => e.key === "Escape" && closeWalk()}>
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
             <div style={{ flex: 1 }}>
-              <p id="gate-walk-title" style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: 0 }}>Add vehicle manually</p>
-              <p style={{ fontSize: 12.5, color: C.textSub, margin: "2px 0 0" }}>For a vehicle without a QR pass. It is checked in to {lot?.name ?? "this lot"}.</p>
+              <p id="gate-walk-title" style={{ fontSize: 16, fontWeight: 700, color: C.text, margin: 0 }}>{walk.mode === "register" ? "Register vehicle" : "Add vehicle manually"}</p>
+              <p style={{ fontSize: 12.5, color: C.textSub, margin: "2px 0 0" }}>{walk.mode === "register"
+                ? "Creates a parking pass. Not checked in — mark it in when it arrives."
+                : `For a vehicle without a QR pass. It is checked in to ${lot?.name ?? "this lot"}.`}</p>
             </div>
             <button onClick={closeWalk} aria-label="Close" style={{ border: "none", background: "#F1F5F9", color: C.textSub, borderRadius: 8, padding: 7, display: "flex", cursor: "pointer" }}><X size={16} /></button>
           </div>
@@ -282,27 +300,38 @@ export default function GatePanel({ fixedLotId = null }: { fixedLotId?: number |
               }}>{typeLabel(t)}</button>
             ))}
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: walk.mode === "register" ? "1fr" : "2fr 1fr", gap: 8 }}>
             <input aria-label="Vehicle number" autoFocus value={walk.number} onChange={e => setWalk({ ...walk, number: e.target.value })} placeholder="Vehicle number *" style={{ ...big, textTransform: "uppercase", fontWeight: 700, letterSpacing: 1 }} />
-            <input aria-label="People who came" type="number" inputMode="numeric" min={1} value={walk.people} onChange={e => setWalk({ ...walk, people: e.target.value })} placeholder="People *" style={{ ...big, fontWeight: 700, textAlign: "center" }} />
+            {walk.mode === "walkin" && <input aria-label="People who came" type="number" inputMode="numeric" min={1} value={walk.people} onChange={e => setWalk({ ...walk, people: e.target.value })} placeholder="People *" style={{ ...big, fontWeight: 700, textAlign: "center" }} />}
           </div>
+          {walk.mode === "register" && (
+            <select aria-label="Category" value={walk.category} onChange={e => setWalk({ ...walk, category: e.target.value as Category })} style={big}>
+              {CATEGORIES.map(c => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+            </select>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <input aria-label="Visitor name" value={walk.ownerName} onChange={e => setWalk({ ...walk, ownerName: e.target.value })} placeholder="Visitor name *" autoComplete="off" style={big} />
+            <input aria-label="Visitor name" value={walk.ownerName} onChange={e => setWalk({ ...walk, ownerName: e.target.value })} placeholder={walk.mode === "register" ? "Owner name *" : "Visitor name *"} autoComplete="off" style={big} />
             <input aria-label="Mobile" type="tel" inputMode="tel" value={walk.mobile} onChange={e => setWalk({ ...walk, mobile: e.target.value.replace(/[^\d+ ]/g, "") })} placeholder="Mobile" style={big} />
           </div>
           {problem && !problem.forId && (problem.code === "exists" && problem.vehicle ? vehicleCard(problem.vehicle) : <ProblemBox p={problem} />)}
           <div style={{ display: "flex", gap: 8 }}>
             <Button size="lg" variant="ghost" onClick={closeWalk}>Cancel</Button>
-            <Button size="lg" icon={<CheckCircle2 size={17} />} loading={busy} disabled={!walk.number.trim() || !walk.ownerName.trim() || !(Number(walk.people) >= 1)} onClick={walkIn} style={{ flex: 1 }}>Add &amp; check in</Button>
+            <Button size="lg" icon={<CheckCircle2 size={17} />} loading={busy} disabled={!walk.number.trim() || !walk.ownerName.trim() || (walk.mode === "walkin" && !(Number(walk.people) >= 1))} onClick={walkIn} style={{ flex: 1 }}>{walk.mode === "register" ? "Register" : "Add & check in"}</Button>
           </div>
         </div>
         </div>
       )}
 
       {!results && !walk && lot && (
-        <Button size="lg" variant="secondary" icon={<PlusCircle size={17} />} onClick={() => setWalk({ type: "car", number: "", ownerName: "", mobile: "", people: "" })}
+        <Button size="lg" variant="secondary" icon={<PlusCircle size={17} />} onClick={() => setWalk(newWalk("walkin"))}
           style={{ width: "100%", color: C.text, background: C.surface }}>
           Manual add (no QR pass)
+        </Button>
+      )}
+      {!results && !walk && canRegister && (
+        <Button size="lg" variant="secondary" icon={<PlusCircle size={17} />} onClick={() => setWalk(newWalk("register"))}
+          style={{ width: "100%", color: C.text, background: C.surface }}>
+          Register vehicle (pass only)
         </Button>
       )}
 

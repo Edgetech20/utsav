@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BadgeCheck, LogOut, Crown, Phone, KeyRound, IdCard, Home, DoorOpen, UserRound, Users, Radio as RadioIcon, Download, Share, Mic, Bell, Check } from "lucide-react";
+import { BadgeCheck, LogOut, Crown, Phone, KeyRound, IdCard, Home, DoorOpen, UserRound, Users, Radio as RadioIcon, Download, Share, Mic, Bell, Check, ScanLine, Search as SearchIcon, PlusCircle } from "lucide-react";
 import { ToastProvider } from "@/app/admin/dashboard/toast";
-import GatePanel from "@/app/parking/(auth)/gate/GatePanel";
+import GatePanel, { type GateStart } from "@/app/parking/(auth)/gate/GatePanel";
 import { capOf, typeLabel, type LotsData } from "@/app/parking/(auth)/shared";
 import { VTYPES } from "@/lib/parking";
 import { leadTitle } from "@/lib/volRoles";
@@ -42,7 +42,7 @@ const CSS = `
 type Lead = { name: string; mobile: string; title: string };
 type Me = {
   name: string; code: string; mobile: string; department: string; isLeader: boolean; leadTitle: string | null;
-  leads: Lead[]; canGate: boolean; canParking: boolean; gateLotId: number | null;
+  leads: Lead[]; canGate: boolean; canParking: boolean; canAddVehicle: boolean; gateLotId: number | null;
   canRadio: boolean; // walkie-talkie tab (radio on and my role let in)
   admin?: boolean;   // a super admin's ADM-xxx login: walkie-talkie only
 };
@@ -387,12 +387,16 @@ function PermissionSheet({ mic }: { mic: boolean }) {
 
 function Shell({ event, me }: { event: string; me: Me }) {
   const [tabs] = useState(() => tabsFor(me));
-  const [tab, go] = useTab(tabs);
+  const [tab, goTab] = useTab(tabs);
+  const [gateStart, setGateStart] = useState<GateStart>();
+  // a Home shortcut fires once; any other tab change clears it so returning to Gate doesn't reopen the scanner
+  const go = (t: Tab) => { setGateStart(undefined); goTab(t); };
+  const openGate = (s?: GateStart) => { goTab("gate"); setGateStart(s); };
   return (
     <>
       <div style={{ paddingBottom: me.canRadio ? 150 : 84 }}>
-        {tab === "home" && <HomeTab event={event} me={me} go={go} />}
-        {tab === "gate" && <GateTab fixedLotId={me.gateLotId} />}
+        {tab === "home" && <HomeTab event={event} me={me} go={go} openGate={openGate} />}
+        {tab === "gate" && <GateTab fixedLotId={me.gateLotId} start={gateStart} canRegister={me.canAddVehicle} />}
         {tab === "radio" && <RadioConsole />}
         {tab === "team" && <TeamTab me={me} />}
         {tab === "profile" && <ProfileTab me={me} />}
@@ -548,7 +552,7 @@ function OccBar({ cap, inside, reserved }: { cap: number; inside: number; reserv
   );
 }
 
-function HomeTab({ event, me, go }: { event: string; me: Me; go: (t: Tab) => void }) {
+function HomeTab({ event, me, go, openGate }: { event: string; me: Me; go: (t: Tab) => void; openGate: (s?: GateStart) => void }) {
   if (me.admin) return (
     <>
       <p style={{ fontSize: 13, color: C.textSub, margin: 0 }}>{event}</p>
@@ -568,20 +572,24 @@ function HomeTab({ event, me, go }: { event: string; me: Me; go: (t: Tab) => voi
       <VolCard me={me} />
       {me.leads.map(l => <div key={l.mobile} style={{ marginTop: 12 }}><LeaderRow leader={l} /></div>)}
       {me.canGate && (
-        <button onClick={() => go("gate")} className="va-btn" style={{ marginTop: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-          <DoorOpen size={18} /> Open gate
-        </button>
+        <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+          {([["scan", ScanLine, "Scan"], ["search", SearchIcon, "Search"], ["add", PlusCircle, "Add"]] as const).map(([s, Icon, label]) => (
+            <button key={s} onClick={() => openGate(s)} className="va-btn" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "12px 4px" }}>
+              <Icon size={20} /> {label}
+            </button>
+          ))}
+        </div>
       )}
       {me.isLeader && me.canParking && <ParkingNow />}
     </>
   );
 }
 
-function GateTab({ fixedLotId }: { fixedLotId: number | null }) {
+function GateTab({ fixedLotId, start, canRegister }: { fixedLotId: number | null; start?: GateStart; canRegister: boolean }) {
   return (
     <ToastProvider bottom={90}>
       <h1 style={h1}>Gate</h1>
-      <GatePanel fixedLotId={fixedLotId} />
+      <GatePanel fixedLotId={fixedLotId} start={start} canRegister={canRegister} />
     </ToastProvider>
   );
 }

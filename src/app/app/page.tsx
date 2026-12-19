@@ -29,7 +29,7 @@ export default async function AppPage() {
   if (user.appAdmin) return (
     <VolApp event={event} version={buildId()} me={{
       name: user.name ?? "Super Admin", code: user.email.replace("volunteer:", ""), mobile: "", department: "All walkie-talkie channels",
-      isLeader: true, leadTitle: "Super Admin", leads: [], canGate: false, canParking: false, gateLotId: null, canRadio, admin: true,
+      isLeader: true, leadTitle: "Super Admin", leads: [], canGate: false, canParking: false, canAddVehicle: false, gateLotId: null, canRadio, admin: true,
     }} />
   );
 
@@ -47,6 +47,7 @@ export default async function AppPage() {
       isLeader: v.isLeader, leadTitle: leadTitle(v),
       leads: leads.map(l => ({ name: l.name, mobile: l.mobile, title: leadTitle(l)! })),
       canGate: can(user, "parking", "gate"), // Gate tab = parking gate desk, built into the app
+      canAddVehicle: can(user, "parking", "allocate"), // parking role: register a vehicle (pass) from the Gate tab
       canParking: can(user, "parking", "view"), // leaders see live lot occupancy on Home
       gateLotId: v.isLeader ? null : v.gateLotId, // posted by their leader → Gate "I am at" locked (leaders choose freely)
       canRadio,
